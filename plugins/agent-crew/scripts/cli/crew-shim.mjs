@@ -27,6 +27,9 @@ import { delimiter, join, sep } from "node:path";
 
 export const SHIM_MARK = "# crew-shim: sinh bởi `crew install`";
 const FOLLOW_MARK = "# crew-shim: theo bản plugin đang cài";
+const SHIM_PATH_LINE = 'case ":$PATH:" in *":$(dirname "$NODE"):"*) ;; *) PATH="$(dirname "$NODE"):$PATH"; export PATH ;; esac';
+/** Dòng PATH của shim trước 27/11/2026: luôn chèn thư mục node lên đầu, đảo thứ tự PATH người gọi. */
+const OLD_PATH_LINE = 'PATH="$(dirname "$NODE"):$PATH"; export PATH';
 
 export const shimPath = (home = homedir()) => join(home, ".local", "bin", "crew");
 
@@ -94,7 +97,10 @@ export function shimScript(nodeBin = stableNode(), crewBin) {
     `NODE=${q(nodeBin)}`,
     '[ -x "$NODE" ] || for c in /opt/homebrew/bin/node /usr/local/bin/node "$(command -v node)"; do [ -x "$c" ] && NODE="$c" && break; done',
     '[ -x "$NODE" ] || { echo "crew: không tìm thấy node" >&2; exit 127; }',
-    'PATH="$(dirname "$NODE"):$PATH"; export PATH',
+    // Chỉ thêm thư mục node khi PATH chưa có, không chèn đầu (27/11/2026): chèn đầu
+    // làm tiến trình con của crew (lệnh --accept-cmd, shell của worker) gọi `python3`
+    // của Homebrew thay vì bản session dùng → cổng báo FAIL nhầm.
+    SHIM_PATH_LINE,
     run,
     "",
   ].join("\n");
@@ -118,21 +124,25 @@ export function readShim(path = shimPath()) {
 
 /**
  * Shim ghim vào cache của chính plugin này (một version cũ) → ghi lại kiểu
- * "theo". Shim ghim vào bản nguồn, shim của người khác, hay bản đang chạy không
- * phải từ cache thì không đụng. Trả true khi đã ghi. Không throw.
+ * "theo". Shim của crew còn dòng PATH kiểu cũ (chèn thư mục node lên đầu) →
+ * viết lại cùng kiểu, cùng đích, cùng node — kể cả shim ghim bản nguồn. Shim
+ * của người khác không đụng. Trả true khi đã ghi. Không throw.
  */
 export function upgradePinnedShim({ crewBin, path = shimPath() } = {}) {
   try {
     const me = pluginInstallOf(crewBin);
-    if (!me) return false;
+    if (!existsSync(path)) return false;
     const shim = readShim(path);
-    if (shim.kind !== "pinned" || !shim.target) return false;
-    const pinned = pluginInstallOf(shim.target);
-    if (!pinned || pinned.key !== me.key) return false;
     const node = shim.node && existsSync(shim.node) ? shim.node : stableNode();
-    writeFileSync(path, shimScript(node, crewBin), { mode: 0o755 });
-    chmodSync(path, 0o755);
-    return true;
+    const write = (bin) => { writeFileSync(path, shimScript(node, bin), { mode: 0o755 }); chmodSync(path, 0o755); return true; };
+    const pinned = shim.kind === "pinned" && shim.target ? pluginInstallOf(shim.target) : null;
+    if (me && pinned && pinned.key === me.key) return write(crewBin);
+    // Shim của crew còn dòng PATH kiểu cũ → viết lại đúng kiểu, giữ đích và node,
+    // kể cả shim ghim bản nguồn của owner (đó chính là máy đo được lỗi).
+    if (!readFileSync(path, "utf8").split("\n").includes(OLD_PATH_LINE)) return false;
+    if (shim.kind === "pinned" && shim.target && existsSync(shim.target)) return write(shim.target);
+    if (shim.kind === "follow" && me && shim.key === me.key) return write(crewBin);
+    return false;
   } catch {
     return false;
   }
