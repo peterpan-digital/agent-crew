@@ -54,26 +54,29 @@ const SOL = "^gpt-[\\d.]+-sol$";
  * neon-xhigh cùng là [4] và hoà nhau — khi hoà, `pickModel` giữ tên in trước trong
  * `agy models`, tức là một regex nhiều effort sẽ âm thầm chọn effort theo thứ tự in.
  * Dòng Gemini 4 xếp trước Flash 3.8: Hydrogen là model thi hành nhanh (Executor của
- * Orchestrator), Neon cho việc cần suy luận và build (`deep`/`code`), Argon vào bậc
- * `max` (không có thì rơi sang `neon-xhigh`; lưu ý Argon tiêu một nhóm quota riêng
- * chỉ hồi theo tuần). Regex tên cũ giữ lại làm dự phòng cho máy còn agy bản trước.
+ * Orchestrator), Neon cho việc cần suy luận (`deep`, mức high) và build có spec (`code`, mức medium:
+ * đo 24/11 cùng bài build, neon-medium đạt như neon-high mà tốn khoảng nửa token; gate
+ * `--accept-cmd` bắt được nếu hỏng, rồi `code → deep` lên neon-high), Carbon — model
+ * mạnh nhất của Gemini 4, có trên agy từ 24/11 — vào bậc `max`. Máy không có Carbon
+ * thì rơi sang Argon (đang được Google cho nghỉ; gói Pro tính quota Argon riêng, chỉ
+ * hồi theo tuần), rồi `neon-xhigh`. Regex tên cũ giữ lại cho máy còn agy bản trước.
  */
 export const DEFAULT_TIER_MAP = Object.freeze({
   light: { agy: ["^gemini-[\\d.]+-hydrogen-low$", "^gemini-[\\d.]+-flash-lite$", "^gemini-[\\d.]+-flash-low$"], app: "flash_lite", codex: ["^gpt-[\\d.]+-luna$"], effort: "low" },
   standard: { agy: ["^gemini-[\\d.]+-hydrogen-medium$", "^gemini-[\\d.]+-flash-medium$"], app: "flash", codex: ["^gpt-[\\d.]+-terra$"], effort: "medium" },
   deep: { agy: ["^gemini-[\\d.]+-neon-high$", "^gemini-[\\d.]+-pro-high$", "^gemini-[\\d.]+-pro$", "^gemini-[\\d.]+-flash-high$"], app: "pro", codex: [SOL], effort: "xhigh" },
-  code: { agy: ["^gemini-[\\d.]+-neon-high$"], app: null, codex: [SOL], effort: "high" },
-  max: { agy: ["^gemini-[\\d.]+-argon-high$", "^gemini-[\\d.]+-neon-xhigh$"], app: null, codex: ["^gpt-[\\d.]+-astra$"], effort: "max" },
-  claude: { agy: ["^claude-sonnet-[\\d-]+-high$", "^claude-sonnet-[\\d-]+$"], app: null, codex: null, effort: null },
+  code: { agy: ["^gemini-[\\d.]+-neon-medium$"], app: null, codex: [SOL], effort: "high" },
+  max: { agy: ["^gemini-[\\d.]+-carbon-high$", "^gemini-[\\d.]+-argon-high$", "^gemini-[\\d.]+-neon-xhigh$"], app: null, codex: ["^gpt-[\\d.]+-astra$"], effort: "max" },
+  claude: { agy: ["^claude-sonnet-[\\d-]+-medium$", "^claude-sonnet-[\\d-]+$"], app: null, codex: null, effort: null },
   "claude-max": { agy: ["^claude-opus-[\\d-]+-high$", "^claude-opus-[\\d-]+(-thinking)?$"], app: null, codex: null, effort: null },
 });
 
 /**
  * Chuỗi nâng bậc khi job trước chưa đạt cho cả Anti headless và Codex:
- * `light → standard → deep → max`, `code → max`. Ngoại lệ: Anti app không có
+ * `light → standard → deep → max`, `code → deep → max`. Ngoại lệ: Anti app không có
  * bậc `max` nên `deep` đứng yên. Bậc ngoài chuỗi (`claude*`, `max`) đứng yên.
  */
-const BUMP = Object.freeze({ light: "standard", standard: "deep", deep: "max", code: "max" });
+const BUMP = Object.freeze({ light: "standard", standard: "deep", deep: "max", code: "deep" });
 const ANTI_APP_BUMP = Object.freeze({ light: "standard", standard: "deep" });
 
 export function bumpTier(tier, worker = null, transport = "headless") {
