@@ -7,6 +7,8 @@
  *   - Một cửa sổ (5h hoặc tuần) còn dưới EMPTY_FRACTION, hoặc CLI tự nói đã chạm
  *     trần → "cạn": job sẽ chết ngay lượt đầu, nên `crew run` từ chối.
  *   - Còn dưới LOW_FRACTION → "thấp": vẫn bắn, kèm cảnh báo.
+ *   - Job lớn (chain/effort cao): dưới BIG_JOB_LOW_FRACTION thì cảnh báo, dưới
+ *     BIG_JOB_REFUSE_FRACTION thì từ chối như cạn (01/12).
  *   - Cửa sổ đã qua giờ hồi thì coi như đầy, dù con số đọc được còn cũ.
  *   - Không đọc được quota, hoặc không biết model thuộc nhóm nào mà còn nhóm chưa
  *     cạn → không chặn. Chặn nhầm một job tốn hơn để nó fail như trước đây.
@@ -21,6 +23,13 @@ export const LOW_FRACTION = 0.1;
  * cộng job kế tiếp ăn hết cửa sổ 5h giữa chừng.
  */
 export const BIG_JOB_LOW_FRACTION = 0.3;
+/**
+ * Dưới ngưỡng này job lớn bị TỪ CHỐI (exit 5), không chỉ cảnh báo, trừ khi tài khoản
+ * có credits. Đo 23/11–01/12 ở Digital Project: ba job effort high bắn lúc cửa sổ 5h
+ * còn 9%, 5% và 2% đều chết vì hết quota sau 48–150 giây, mất lượt mà không ra gì.
+ * Muốn bắn vẫn được: `--quota-check off`.
+ */
+export const BIG_JOB_REFUSE_FRACTION = 0.15;
 /** Exit của `crew run` khi từ chối vì quota cạn. Sổ không đổi, job vẫn `pending`. */
 export const QUOTA_EXIT = 5;
 
@@ -59,9 +68,14 @@ export function relevantGroups(quota, model) {
 /** Phần còn lại hiệu lực của một cửa sổ: qua giờ hồi rồi thì đầy. */
 const effective = (b, now) => (b.resetsAt && b.resetsAt <= now ? 1 : b.remaining);
 
-function groupState(g, now, low = LOW_FRACTION) {
+/** Phần còn ít nhất trong các cửa sổ của một nhóm (1 khi nhóm không có cửa sổ nào). */
+function groupMin(g, now) {
   const rem = g.buckets.map((b) => effective(b, now));
-  const min = rem.length ? Math.min(...rem) : 1;
+  return rem.length ? Math.min(...rem) : 1;
+}
+
+function groupState(g, now, low = LOW_FRACTION) {
+  const min = groupMin(g, now);
   const empty = g.blocked || min < EMPTY_FRACTION;
   if (empty && g.overflow) return "overflow";
   if (empty) return "empty";
@@ -104,6 +118,19 @@ export function quotaVerdict(quota, { model, now = new Date(), bigJob = false } 
       message: `crew run: CHƯA BẮN — ${name} cạn quota${scope}:\n  ${lines.join("\n  ")}`
         + "\n  Sổ không đổi, job vẫn pending: bắn lại sau giờ hồi, đổi worker/bậc, hoặc thêm --quota-check off nếu chắc chắn."
         + credits,
+    };
+  }
+  // Job lớn trên cửa sổ gần cạn: chặn như cạn. Nhóm có credits thì không chặn (job tiêu
+  // credits). Không biết nhóm thì như trên: chỉ chặn khi mọi nhóm đều dưới ngưỡng.
+  const nearlyEmpty = (g, i) => states[i] !== "overflow" && !g.overflow && groupMin(g, now) < BIG_JOB_REFUSE_FRACTION;
+  const bigRefused = bigJob && groups.length > 0 && (known ? groups.some(nearlyEmpty) : groups.every(nearlyEmpty));
+  if (bigRefused) {
+    return {
+      level: "empty",
+      lines,
+      message: `crew run: CHƯA BẮN — ${name} còn dưới ${Math.round(BIG_JOB_REFUSE_FRACTION * 100)}% mà job lớn (chain/effort cao)${scope}:\n  ${lines.join("\n  ")}`
+        + "\n  Job lớn trên cửa sổ gần cạn thường chết vì hết quota sau vài phút. Sổ không đổi, job vẫn pending:"
+        + " đợi giờ hồi, hạ effort, đổi worker, hoặc thêm --quota-check off nếu chắc chắn.",
     };
   }
   const warn = states.some((s) => s === "low" || s === "overflow" || s === "empty");

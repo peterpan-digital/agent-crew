@@ -202,11 +202,17 @@ export class GuardError extends Error {
  *
  * Rejecting `--model` alongside `--resume` is deliberately stricter than the
  * runtimes are. agy accepts --model on a headless resume; agentapi send-message
- * has no model parameter at all and ignores it. One rule for all four surfaces
- * is easier to hold than four, and changing a model mid-session is a reason to
- * open a new session, not to reuse one.
+ * has no model parameter at all and ignores it. Changing a model mid-session is a
+ * reason to open a new session, not to reuse one.
+ *
+ * Codex is the exception (`modelOnResume`, owned by the adapter like
+ * `supportsResume`): `codex exec resume` does NOT keep the thread's model, it
+ * falls back to `~/.codex/config.toml`. Measured 2026-11-24..12-01 in rollouts:
+ * jobs recorded as gpt-6.1-sol/high resumed on gpt-6-astra/xhigh, the manifest
+ * lied about the model and the 5h window burned 2% → 99% in 11 minutes. So for
+ * Codex the model is passed again -- the same one the job recorded, not a new tier.
  */
-export function resolveResume(options, { worker, mode, supportsResume }) {
+export function resolveResume(options, { worker, mode, supportsResume, modelOnResume = false }) {
   const raw = options.resume;
   if (raw === undefined || raw === null) return null;
 
@@ -225,7 +231,7 @@ export function resolveResume(options, { worker, mode, supportsResume }) {
     );
   }
 
-  if (options.model) {
+  if (options.model && !modelOnResume) {
     throw new GuardError(
       "--resume and --model cannot be combined",
       "a resumed session already has the model it was opened with; open a new session to change tier",
