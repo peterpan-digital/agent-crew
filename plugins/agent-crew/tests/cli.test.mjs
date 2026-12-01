@@ -48,7 +48,7 @@ const gitRepo = (prefix) => {
   // exit 2, còn `probe`/`anti-env` bỏ qua cờ rồi chạy việc thật. Session phải gõ
   // lại mới biết cú pháp, nên cửa vào xử --help chung trước khi giao xuống.
   for (const cmd of ["new-run", "add-job", "amend", "paths", "digest", "doctor", "quota", "init", "install",
-                     "collect", "reconcile", "session", "probe", "anti-env", "anti-status", "export-session",
+                     "collect", "reconcile", "session", "probe", "export-session",
                      "state-read", "state-write", "hold"]) {
     for (const flag of ["--help", "-h"]) {
       const r = crew([cmd, flag]);
@@ -56,6 +56,14 @@ const gitRepo = (prefix) => {
       t.check(`...in cách dùng có "${cmd}"`, `${r.out}\n${r.err}`.includes(cmd), true);
     }
   }
+  // Lệnh của transport app Anti tắt từ 01/12/2026: báo lý do, không chạy script, kể cả --help.
+  for (const cmd of ["anti-env", "anti-status"]) {
+    for (const args of [[], ["--help"]]) {
+      const r = crew([cmd, ...args]);
+      t.check(`${cmd} ${args.join(" ")} → exit 2, báo app đã tắt`, `${r.code}|${r.err.includes("Antigravity chỉ chạy headless")}`, "2|true");
+    }
+  }
+  t.check("crew --help không còn liệt kê anti-env", crew(["--help"]).out.includes("anti-env"), false);
   const run = crew(["run", "anti", "--help"]);
   t.check("run anti --help → exit 0", run.code, 0);
   t.check("...nhắc --chain", run.out.includes("--chain"), true);
@@ -100,11 +108,6 @@ const gitRepo = (prefix) => {
   t.check("--bump-from job không có → exit 2", add(["--worker", "anti", "--bump-from", "99"]).code, 2);
 
   const before = readManifest(mp).jobs.length;
-  const codeAntiApp = add(["--worker", "anti", "--tier", "code", "--transport", "app", "--note", "cần người trả prompt permission"]);
-  t.check("--tier code cho anti app → exit khác 0", codeAntiApp.code !== 0, true);
-  t.check("...nói tier code không dùng được ở Anti app", codeAntiApp.err.includes("tier code không dùng được ở Anti app"), true);
-  const maxAntiApp = add(["--worker", "anti", "--tier", "max", "--transport", "app", "--note", "cần người trả prompt permission"]);
-  t.check("--tier max cho anti app → exit khác 0, nói không dùng được ở Anti app", maxAntiApp.code !== 0 && maxAntiApp.err.includes("tier max không dùng được ở Anti app"), true);
   t.check("--tier claude cho codex → exit khác 0", add(["--worker", "codex", "--tier", "claude"]).code !== 0, true);
   t.check("--tier lạ → exit khác 0", add(["--worker", "anti", "--tier", "huge"]).code !== 0, true);
   const dead = add(["--worker", "anti", "--tier", "light"], { FAKE_AGY_MODELS: "gemini-3.8-flash-high" });
@@ -135,12 +138,10 @@ const gitRepo = (prefix) => {
   const viaCmd = crew(["add-job", mp2, "--role", "assist", "--title", "t", "--worker", "codex", "--tier", "code"],
     { cwd: ws, env: { ...env(), HOME: mkdtempSync(join(tmpdir(), "cli-tier-cmd-")), FAKE_CODEX_MODELS: JSON.stringify(catalog) } });
   t.check("không có cache thì hỏi `codex debug models`", `${viaCmd.code}|${last2().model}`, "0|gpt-7-sol");
-  t.check("anti app --tier deep → bậc agentapi pro",
-    (add2(["--worker", "anti", "--tier", "deep", "--transport", "app", "--note", "cần người trả prompt permission"]), last2().model), "pro");
   t.check("thiếu cả --tier lẫn --model → exit 2, gợi đủ các bậc kể cả code|max",
     (() => { const r = add2(["--worker", "anti"]); return r.code === 2 && r.err.includes("light|standard|deep|code|max|claude|claude-max"); })(), true);
 
-  // Run thứ ba: bậc code/max cho Anti headless và ngoại lệ bumpTier ở Anti app.
+  // Run thứ ba: bậc code/max cho Anti headless.
   const mp3 = crew(["new-run", "--run", "261106-0902"], { cwd: ws }).out;
   const add3 = (args, extra) => crew(["add-job", mp3, "--role", "assist", "--title", "t", ...args], { cwd: ws, env: env(extra) });
   const job3 = (seq) => readManifest(mp3).jobs.find((j) => j.seq === seq);
@@ -154,10 +155,11 @@ const gitRepo = (prefix) => {
   t.check("anti headless --tier max thiếu Argon → rơi sang neon-xhigh",
     `${add3(["--worker", "anti", "--tier", "max"], { FAKE_AGY_MODELS: "gemini-4-neon-xhigh gemini-4-neon-high" }).code}|${job3(4).model}`,
     "0|gemini-4-neon-xhigh");
-  add3(["--worker", "anti", "--tier", "deep", "--transport", "app", "--note", "cần người trả prompt permission"]);
-  t.check("anti app --bump-from deep → giữ deep (không có bậc max), có note",
-    `${add3(["--worker", "anti", "--bump-from", "5", "--transport", "app", "--note", "cần người trả prompt permission"]).code}|${job3(6).tier}|${job3(6).model}|${job3(6).notes.includes("nâng bậc từ job 5: deep không có bậc trên, giữ nguyên")}`,
-    "0|deep|pro|true");
+  // Run này còn chỗ (run đầu đã đủ MAX_JOBS, lỗi đó sẽ che mất lời từ chối).
+  const before3 = readManifest(mp3).jobs.length;
+  const antiApp = add3(["--worker", "anti", "--tier", "standard", "--transport", "app", "--note", "cần người trả prompt permission"]);
+  t.check("anti --transport app → exit khác 0, app đã tắt", `${antiApp.code !== 0}|${antiApp.err.includes("Antigravity chỉ chạy headless")}`, "true|true");
+  t.check("...và không ghi job nào vào sổ", readManifest(mp3).jobs.length, before3);
 
   // Job resume vẫn ghi tier/model vào sổ, nhưng crew run không truyền --model.
   const resumed = expandRunArgs(["--manifest", mp, "--job", "1", "--resume", "conv-1"], { cwd: ws });

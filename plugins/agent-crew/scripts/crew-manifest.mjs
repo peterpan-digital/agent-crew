@@ -369,6 +369,22 @@ export const CODEX_HEADLESS_ONLY =
   "  → app chỉ còn cho Antigravity";
 
 /**
+ * Anti app transport is off too, for a different reason: it is a terms boundary,
+ * not a measurement. Antigravity's Additional Terms section 6 (rewritten
+ * 2026-12-01) permits running the unmodified harness "through its supported
+ * interfaces" -- ACP, or the CLI in headless mode called as a tool or subagent
+ * from another harness. The app path is neither: it reads the app's
+ * `--csrf_token` out of its process arguments and drives the desktop app
+ * through `agentapi`, and section 6(a) bans using Antigravity credentials inside
+ * third-party software outside the official runtime. Shared with anti-run.mjs
+ * for the same reason as the Codex message above.
+ */
+export const ANTI_HEADLESS_ONLY =
+  "Antigravity chỉ chạy headless; transport app đã tắt (điều khoản Antigravity mục 6, 01/12/2026)\n" +
+  "  → đường app đọc csrf_token của app và lái app qua agentapi, không phải giao diện được hỗ trợ\n" +
+  "  → dùng headless (mặc định); cần làm tiếp thread thì `crew run anti --resume <conversationId>`";
+
+/**
  * The previous rule -- "app when the user wants to watch" -- was not a rule: it
  * could not be checked, so 34 historical jobs split 10/24 between the two
  * transports with no way to ask why any single one went where it went.
@@ -416,15 +432,11 @@ function resolveRouting(job) {
   if (job.worker === "codex" && transport === "app") {
     throw new ManifestError(CODEX_HEADLESS_ONLY);
   }
-  if (transport !== fallback && !job.note) {
-    throw new ManifestError(
-      `job overrides the ${job.role} default transport (${fallback} → ${transport}) with no reason\n` +
-      `  → pass note: "<why>"; an override without one is transport picked by feel again\n` +
-      `  → app is worth its cost only for Antigravity, in three cases: a job that will\n` +
-      `    hit a permission prompt a person must answer, exploratory work with no\n` +
-      `    acceptance writable in advance, or a thread that must be resumable in a\n` +
-      `    later session`,
-    );
+  // Every worker that could take `app` now refuses it, so headless is the only
+  // transport a new job can record. TRANSPORTS keeps "app" so manifests written
+  // before 2026-12-01 still read back and `assertTransport` can still name it.
+  if (transport === "app") {
+    throw new ManifestError(ANTI_HEADLESS_ONLY);
   }
   return { role: job.role, transport };
 }

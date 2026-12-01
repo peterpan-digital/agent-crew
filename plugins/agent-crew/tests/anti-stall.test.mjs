@@ -242,7 +242,8 @@ function claimedRun() {
   const w = appWorkspace();
   execFileSync("git", ["init", "-q"], { cwd: w.ws });
   const { manifestPath } = createRun({ runDir: join(w.ws, "tasks", "t", "reports", "crew-test"), runId: "test", task: "t", workspace: w.ws, depth: 0 });
-  addJob(manifestPath, { worker: "antigravity", role: "assist", transport: "app", note: "test cần app", title: "j", evidence: w.evidenceRel });
+  // Sink chỉ ghi sidecar + note, không đọc transport; job app mới không ghi sổ được nữa.
+  addJob(manifestPath, { worker: "antigravity", role: "assist", title: "j", evidence: w.evidenceRel });
   claimRunSlot(manifestPath, 1, { startedAt: new Date(T0).toISOString(), timeoutMs: 20 * MIN });
   return { ...w, manifestPath };
 }
@@ -342,32 +343,26 @@ function claimedRun() {
   t.check("job failed claim lại được ngay (retry/resume không phải đợi)", again, "claimed");
 }
 
-// ------------------------------ tiến trình thật: SIGTERM đến được vòng poll bất đồng bộ
+// ------------------- cửa CLI: --mode app bị từ chối trước khi chạm app (01/12/2026)
 {
-  // Job chưa claim: harness tự claim như adapter thật.
+  // Harness cấp app giả nhưng đi qua `main` thật: nếu cửa CLI để lọt thì dispatch
+  // giả sẽ ghi conversationId vào sổ. Từ chối đúng nghĩa là không chạm gì cả.
   const w = appWorkspace();
   execFileSync("git", ["init", "-q"], { cwd: w.ws });
   const { manifestPath } = createRun({ runDir: join(w.ws, "tasks", "t", "reports", "crew-test"), runId: "test", task: "t", workspace: w.ws, depth: 0 });
-  addJob(manifestPath, { worker: "antigravity", role: "assist", transport: "app", note: "test cần app", title: "j", evidence: w.evidenceRel });
+  addJob(manifestPath, { worker: "antigravity", role: "assist", title: "j", evidence: w.evidenceRel });
   const brief = writeFile(join(w.ws, "brief.md"), "do the thing\n");
   const harness = join(MODULE_ROOT, "tests", "fixtures", "anti-app-harness.mjs");
-  const child = spawn("node", [
+  const r = spawnSync("node", [
     harness, "--mode", "app", "--prompt-file", brief, "--evidence", w.evidenceRel, "--workspace", w.ws,
     "--timeout", "10m", "--manifest", manifestPath, "--job", "1",
-  ], { env: { ...process.env, HARNESS_POLL_MS: "200", GOOGLE_WORKSPACE_CLI_CONFIG_DIR: join(w.ws, "cred") }, stdio: ["ignore", "pipe", "pipe"] });
-  let stderr = "";
-  child.stderr.on("data", (d) => { stderr += d; });
-  const waitFor = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await new Promise((res) => setTimeout(res, 50)); } return false; };
-  const gotId = await waitFor(() => readManifest(manifestPath).jobs[0].conversationId === "conv-harness-1", 8_000);
-  t.check("tiến trình thật: conversationId vào manifest khi job còn đang chạy", gotId, true);
-  t.check("...job đang running", readManifest(manifestPath).jobs[0].status, "running");
-  child.kill("SIGTERM");
-  const code = await new Promise((res) => child.on("exit", (c) => res(c)));
+  ], { env: { ...process.env, HARNESS_POLL_MS: "200", GOOGLE_WORKSPACE_CLI_CONFIG_DIR: join(w.ws, "cred") }, encoding: "utf8" });
   const j = readManifest(manifestPath).jobs[0];
-  t.check("SIGTERM thật: adapter exit 1", code, 1);
-  t.check("...job failed, giữ nguyên conversationId", `${j.status}:${j.conversationId}`, "failed:conv-harness-1");
-  t.check("...lý do dispatcher dừng", /dispatcher dừng sau cảnh báo/.test(j.failure ?? ""), true);
-  if (!gotId) console.log(`        stderr: ${stderr.slice(0, 400)}`);
+  t.check("--mode app ở cửa CLI: exit 1", r.status, 1);
+  t.check("...nói rõ app đã tắt theo điều khoản", /Antigravity chỉ chạy headless/.test(r.stderr), true);
+  // Như Codex: lời từ chối ghi vào sổ (job chưa claim → failed kèm lý do), không có thread nào.
+  t.check("...không gửi gì vào app: job failed với lý do, không conversationId",
+    `${j.status}:${j.conversationId ?? null}:${/Antigravity chỉ chạy headless/.test(j.failure ?? "")}`, "failed:null:true");
 }
 
 // ----------------------------------------------------------------- cờ --quiet-*
@@ -379,16 +374,11 @@ function claimedRun() {
   t.check("--quiet-alert ở headless bị từ chối", head.status, 1);
   t.check("...nói rõ là cờ của app mode", /--quiet-alert is not available on antigravity --mode headless/.test(head.stderr), true);
   t.check("--quiet-warn ở headless cũng bị từ chối", /--quiet-warn is not available/.test(cli(["--mode", "headless", "--quiet-warn", "1m"]).stderr), true);
-  const inverted = cli(["--mode", "app", "--quiet-warn", "10m", "--quiet-alert", "5m"]);
-  t.check("warn ≥ alert bị từ chối", /quiet-warn.*nhỏ hơn.*quiet-alert|quiet-warn must be/i.test(inverted.stderr), true);
-  t.check("giá trị sai bị từ chối", cli(["--mode", "app", "--quiet-alert", "abc"]).status, 1);
-
-  // --chat: chỉ app mode, chỉ giá trị "on".
+  // Cờ của app (--quiet-*, --chat) không còn đường nào tới được: app bị từ chối ở cửa CLI.
+  const appQuiet = cli(["--mode", "app", "--quiet-warn", "10m", "--quiet-alert", "5m"]);
+  t.check("--mode app kèm cờ app: bị từ chối vì app đã tắt", `${appQuiet.status}:${/Antigravity chỉ chạy headless/.test(appQuiet.stderr)}`, "1:true");
   const chatHead = cli(["--mode", "headless", "--chat", "on"]);
   t.check("--chat ở headless bị từ chối", `${chatHead.status}:${/--chat is not available on antigravity --mode headless/.test(chatHead.stderr)}`, "1:true");
-  t.check("--chat giá trị lạ bị từ chối", /--chat chỉ nhận "on"/.test(cli(["--mode", "app", "--chat", "yes"]).stderr), true);
-  const tooShort = cli(["--mode", "app", "--chat", "on", "--timeout", "2m"]);
-  t.check("--chat với timeout < 3m: mặc định im không hợp lệ, báo rõ", /phiên chat mặc định warn = timeout − 2m/.test(tooShort.stderr), true);
   const codex = spawnSync("node", [join(MODULE_ROOT, "scripts", "codex-run.mjs"), "--prompt-file", brief, "--evidence", w.evidenceRel, "--workspace", w.ws, "--chat", "on"], { encoding: "utf8" });
   t.check("codex không có --chat", `${codex.status !== 0}:${/unknown flag --chat/.test(codex.stderr)}`, "true:true");
 }

@@ -56,9 +56,14 @@ Chưa có số đo Anti so với Codex trên cùng bài (Codex cạn quota ngày
 
 ## Transport
 
-**`headless` là mặc định cho cả `owner` và `assist`.** Chọn `app` là ghi đè, và ghi đè
-phải kèm `--note` nói vì sao — không note thì `crew add-job` từ chối. **Codex chỉ chạy
-`headless`** (từ 2.0.4): `--worker codex --transport app` bị từ chối dù có note.
+**Mọi job chạy `headless`.**
+
+> **Từ 01/12/2026 transport `app` tắt cho cả Anti** (Codex đã tắt từ 2.0.4): `crew add-job`
+> và `crew run anti` từ chối `--transport app` / `--mode app`. Lý do: điều khoản Antigravity mục 6
+> chỉ cho chạy `agy` nguyên bản qua giao diện được hỗ trợ (headless, ACP); đường app đọc
+> `csrf_token` của app và lái app qua `agentapi`. Phần nói về `app` dưới đây là lịch sử, giữ để
+> đọc run cũ.
+
 
 | Vai trò | Nghĩa là | Transport mặc định |
 | --- | --- | --- |
@@ -85,18 +90,13 @@ khác nhau — rule 25/08 trước đó nối chúng lại là nối sai, và ph
 Nói gọn: `app` **quan sát yếu hơn** `headless` ở cả hai runtime. Nên nó phải là ngoại lệ
 có lý do, không phải mặc định.
 
-### Ba ca `app` đáng giá (user chốt 25/08, chỉ còn cho Anti)
+### Ba ca trước đây giao Anti `app` (đã tắt 01/12/2026)
 
-1. **Job Anti sẽ gặp prompt permission cần người trả.** Anti app cho người bấm đồng ý;
-   headless gặp prompt là silent-fail. Đây là ca app mạnh nhất còn lại.
-2. **Việc mở/khám phá, chưa viết nổi acceptance trước.** Không có tiêu chí chấm thì mất
-   evidence-first cũng không mất gì; đổi lại owner nhìn được quá trình.
-3. **Cần thread resume làm tiếp buổi sau.** `crew run anti --resume <conversationId>`:
-   `agentapi` giữ conversation ở store riêng của app nên sống qua phiên Claude.
-   Codex không cần app cho ca này: `crew run codex --resume <conversationId>` chạy
-   headless, tiếp được cả thread app cũ (đo 23/09).
-
-Ngoài 3 ca này, chọn `app` là đang trả giá quan sát để lấy một thứ chưa nêu được.
+| Ca cũ | Giờ |
+| --- | --- |
+| Job sẽ gặp prompt permission cần người trả | Claude tự làm phần đó, hoặc Codex với cờ quyền |
+| Việc mở/khám phá, chưa viết nổi acceptance | Codex, hoặc Claude tự làm |
+| Cần thread làm tiếp buổi sau | Headless `--resume <conversationId>` — Anti và Codex đều có |
 
 ### Luật chọn transport theo loại việc
 
@@ -105,7 +105,7 @@ Ngoài 3 ca này, chọn `app` là đang trả giá quan sát để lấy một 
 | Đọc/ghi file, Sheet, script, code | **headless**, mặc định | Quyền hẹp nhất đủ dùng, đã nghiệm thu |
 | Google Workspace | **headless + `--workspace-cli on`** | Owner chốt 22/09: luôn đi Workspace CLI. **Không có lối tắt qua app** — app cũng bị sandbox nên `gws` không ghi nổi `token_cache.json` |
 | Cần trình duyệt / Computer Use / ghi ngoài repo | **headless + `--sandbox-mode danger-full-access`** | Bậc sandbox là thứ duy nhất chặn; app mode không thay thế được |
-| Việc cần ngữ cảnh một thread đang có | `--resume <conversationId>` (Codex: headless; Anti: cùng transport của job trước) | Xem "Ba ca `app` đáng giá" |
+| Việc cần ngữ cảnh một thread đang có | `--resume <conversationId>` (headless, cả Anti lẫn Codex) | Xem "Ba ca `app` đáng giá" |
 
 ### Luật transport chi tiết nằm ở đâu
 
@@ -113,10 +113,10 @@ Bảng này chỉ đủ để chọn đường. Luật chi tiết nằm ở các
 
 | Cần biết | File |
 | --- | --- |
-| Job Anti `app`, resume Anti/Codex, giãn lệnh dispatch, heartbeat, báo im lặng của Anti app | `transport-va-resume.md` |
+| Resume Anti/Codex, giãn lệnh dispatch, heartbeat (mục Anti app: chỉ để đọc run cũ) | `transport-va-resume.md` |
 | `--workspace-cli on`, `--sandbox-mode`, connector Google, `401`, cổng kho credential | `quyen-han-worker.md` |
 | Bảng verdict, cửa sổ phạm vi, retry, reconcile orphan, hold | `nghiem-thu-chi-tiet.md` |
-| Owner gõ `@anti`/`@codex`, resume theo manifest, phiên chat với worker, review 2 vòng | `phoi-hop-owner.md` |
+| Owner gõ `@anti`/`@codex`, resume theo manifest, review 2 vòng | `phoi-hop-owner.md` |
 
 Nhật ký đo (vì sao các luật đó ra đời, số đo từng ngày) ở
 `docs/transport-measurements.md` của plugin. Không cần đọc để vận hành.
@@ -196,7 +196,7 @@ Claude của owner (đo 06/11: chạy headless như Gemini, JSON cùng hình d�
 headless. Credit Antigravity mỗi lượt chưa đo được từ CLI.
 
 Bậc chỉ là điểm khởi đầu. Job fail vì model yếu thì **nâng đúng 1 bậc**:
-`crew add-job --bump-from <seq>` (`light→standard→deep→max`, `code→deep→max`; Anti app dừng ở `deep` vì không có bậc `max`;
+`crew add-job --bump-from <seq>` (`light→standard→deep→max`, `code→deep→max`;
 tự ghi note), không nhảy thẳng
 lên bậc cao nhất cho mọi thứ — làm vậy thì lần sau không ai biết việc nào thật sự cần
 bậc cao. `deep` không tự nâng lên `claude`: đổi nhà cung cấp là quyết định có chủ ý,

@@ -730,14 +730,6 @@ const DONE = "work\n\nStatus: DONE\nSummary: ok\n";
   });
   t.check("an assist job defaults to headless", `${assist.role}/${assist.transport}`, "assist/headless");
 
-  const overridden = addJob(manifestPath, {
-    worker: "antigravity", role: "owner", transport: "app", model: "flash",
-    note: "job này sẽ gặp prompt permission, cần người ngồi trả",
-    title: "override", evidence: join(RUN_REL, "t3.md"),
-  });
-  t.check("an override with a reason is accepted", overridden.transport, "app");
-  t.check("...and the reason travels with the job", overridden.notes[0].startsWith("job này sẽ gặp"), "true");
-
   const claude = addJob(manifestPath, {
     worker: "claude", role: "owner", model: "claude-opus-5",
     title: "claude job", evidence: join(RUN_REL, "t4.md"),
@@ -757,18 +749,23 @@ const DONE = "work\n\nStatus: DONE\nSummary: ok\n";
   refuses("a bogus role is refused", { worker: "codex", role: "boss" }, 'needs role "owner" or "assist"');
   refuses("a bogus transport is refused",
     { worker: "codex", role: "owner", transport: "carrier-pigeon" }, 'must be "app" or "headless"');
-  refuses("an override with no reason is refused",
-    { worker: "antigravity", role: "owner", transport: "app" }, "with no reason");
-  refuses("...and the refusal names the three cases app is worth its cost in",
-    { worker: "antigravity", role: "owner", transport: "app" }, "permission prompt a person must answer");
+  // Anti app is off since 2026-12-01 (Antigravity terms section 6): refused with
+  // or without a reason, and the refusal says why and where to go instead.
+  refuses("an anti app job is refused even with a reason",
+    { worker: "antigravity", role: "owner", transport: "app", model: "flash", note: "cần người trả prompt permission" },
+    "Antigravity chỉ chạy headless");
+  refuses("...and the refusal names the terms and points at headless --resume",
+    { worker: "antigravity", role: "owner", transport: "app" }, "mục 6");
+  refuses("...and the anti refusal points at headless --resume",
+    { worker: "antigravity", role: "owner", transport: "app" }, "crew run anti --resume <conversationId>");
   // Codex app is gone for new jobs, reason or not: nothing it offered survives
   // next to headless `--resume`, and the refusal has to say where to go instead.
   refuses("a codex app job is refused even with a reason",
     { worker: "codex", role: "owner", transport: "app", note: "cần resume thread buổi sau" }, "Codex chỉ chạy headless");
   refuses("...and the refusal points at headless --resume",
     { worker: "codex", role: "assist", transport: "app", note: "x" }, "--resume <conversationId>");
-  refuses("an assist job asking for app without a reason is refused too",
-    { worker: "antigravity", role: "assist", transport: "app" }, "with no reason");
+  refuses("an anti assist job asking for app is refused too",
+    { worker: "antigravity", role: "assist", transport: "app" }, "Antigravity chỉ chạy headless");
   refuses("a transport on a claude job is refused",
     { worker: "claude", role: "owner", transport: "app" }, "has no transport");
   refuses("the retired `mode` field is refused loudly",
@@ -801,9 +798,9 @@ const DONE = "work\n\nStatus: DONE\nSummary: ok\n";
 {
   // Ten app-mode jobs exist in history, every one of them from before the
   // provenance check shipped -- so the gate had never actually judged one. An
-  // app job has no exit code; the thread id is what vouches for it. The Codex
-  // one is seeded as a legacy record: new Codex jobs cannot be app any more,
-  // but a run from before that still has to collect the way it did.
+  // app job has no exit code; the thread id is what vouches for it. Both are
+  // seeded as legacy records: new app jobs are refused for Codex (2.0.4) and
+  // Anti (2026-12-01), but a run from before that still has to collect the way it did.
   const { ws, manifestPath } = newRun({
     jobs: [
       {
@@ -813,6 +810,7 @@ const DONE = "work\n\nStatus: DONE\nSummary: ok\n";
         patch: { conversationId: "01a037ab-924f-7fe1-b76a-9bfd7e329ded", exitCode: null, transportMode: "app" },
       },
       {
+        legacy: true,
         worker: "antigravity", role: "owner", transport: "app", note: "sẽ gặp prompt permission",
         evidence: join(RUN_REL, "app2.md"), body: DONE, status: "done",
         patch: { conversationId: "8f14e45f-ceea-467a-9e6b-1d2c3a4b5c6d", exitCode: null },

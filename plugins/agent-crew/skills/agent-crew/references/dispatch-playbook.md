@@ -62,24 +62,19 @@ từ chối. Codex app không chat tiếp được, không xem live, không watc
 sau" thì headless `crew run codex --resume <conversationId>` làm tốt hơn (đo 23/09, tiếp
 được cả thread app cũ).
 
-`app` chỉ còn cho **Anti**, chỉ trong 3 ca, và `crew add-job` đòi `--note` nói ca nào:
+> **Từ 01/12/2026 transport `app` tắt cho cả Anti** (Codex đã tắt từ 2.0.4): `crew add-job`
+> và `crew run anti` từ chối `--transport app` / `--mode app`. Lý do: điều khoản Antigravity mục 6
+> chỉ cho chạy `agy` nguyên bản qua giao diện được hỗ trợ (headless, ACP); đường app đọc
+> `csrf_token` của app và lái app qua `agentapi`. Phần nói về `app` dưới đây là lịch sử, giữ để
+> đọc run cũ.
 
-| Ca | Vì sao app thắng |
+Ba ca trước đây giao Anti `app` giờ đi đường khác:
+
+| Ca cũ | Giờ |
 | --- | --- |
-| Job Anti sẽ gặp **prompt permission cần người trả** | Headless gặp prompt là silent-fail: `SUCCESS` với `response` rỗng |
-| **Việc mở/khám phá**, chưa viết nổi acceptance trước | Không có tiêu chí chấm thì mất evidence-first cũng không mất gì |
-| Cần **thread resume** làm tiếp buổi sau | `crew run anti --resume <conversationId>`: conversation Anti app sống qua phiên Claude. Codex không cần app cho ca này — `crew run codex --resume <conversationId>` ở headless |
-
-Ghi đè không `note` bị từ chối, và lời từ chối liệt kê luôn 3 ca này.
-
-Một thứ `app` **không** mua được, dù trực giác nói ngược: **theo dõi realtime.** Thread
-app lên đĩa sau ~8s nhưng app chỉ hiện nó sau khi tắt và mở lại — đo 25/08 bằng một job
-Codex 224 giây. Đừng chọn `app` vì nghĩ sẽ ngồi xem được.
-
-**Stdout lệch nhau giữa hai runtime, đừng suy từ cái này sang cái kia:** job Anti `app`
-không trả output về stdout, nên chọn `app` cho việc mà bước sau cần kết quả là bước sau
-không có gì để xử lý. Codex headless thì có text reply lưu lại. Dù vậy cả hai đều lấy
-file evidence làm phán quyết — stdout chỉ là tiện.
+| Job sẽ gặp prompt permission cần người trả | Claude tự làm phần đó, hoặc Codex với cờ quyền |
+| Việc mở/khám phá, chưa viết nổi acceptance | Codex, hoặc Claude tự làm |
+| Cần thread làm tiếp buổi sau | Headless `--resume <conversationId>` — Anti và Codex đều có |
 
 ## Ví dụ phân rã đúng
 
@@ -94,9 +89,7 @@ biến động ra sao, và viết cái script gộp 2 file export lại."*
 
 Ba job khác loại, chạy song song được, mỗi job có acceptance kiểm được. Đúng.
 
-Cả ba `owner` mà vẫn `headless`: không ca nào trong 3 ca `app` áp vào đây. Job 1 chạy
-theo rule đã thành văn nên không có prompt permission bất ngờ; job 3 có acceptance viết
-được trước; không job nào cần làm tiếp buổi sau.
+Cả ba `owner`, cả ba `headless` — từ 01/12/2026 đó là transport duy nhất.
 
 Cả ba đều `owner` — không phải nhầm. Áp đúng phép thử thì mỗi đầu việc ở đây có
 deliverable riêng được nghiệm thu, nên đó là hình dạng **thường gặp** của một run.
@@ -344,9 +337,8 @@ chiếu: mục "Brief: ba loại" ở trên.
 mặc định `headless` cho cả hai role, và được ghi tường minh vào manifest để lần sau đọc
 không phải suy lại.
 
-Muốn `app` (chỉ Anti) thì truyền `--transport app` **kèm `--note`** nói ca nào trong 3 ca ở Bước 3.
-Ghi đè không `note` bị từ chối, và lời từ chối liệt kê luôn 3 ca — đó đúng là đường quay
-lại chọn theo cảm tính.
+Không còn ghi đè sang `app`: Codex tắt từ 2.0.4, Anti tắt từ 01/12/2026 (điều khoản
+Antigravity mục 6). `--transport app` bị từ chối với cả hai, có note hay không.
 
 ## `--mode` khớp `transport`
 
@@ -355,8 +347,7 @@ khác là để lại một dòng sai trong sổ — và sổ đó là thứ duy
 `crew run --manifest --job` lấy `--mode` (và model/effort) từ sổ nên khớp theo cấu tạo;
 đừng truyền tay trừ khi có lý do.
 
-## Ca `app` thứ ba: resume làm tiếp buổi sau
+## Làm tiếp thread buổi sau
 
-3. **Cần thread resume làm tiếp buổi sau** — chỉ Anti: `crew run anti --resume
-   <conversationId>` (xem Bước 6). Codex làm tiếp bằng `crew run codex --resume
-   <conversationId>` ở headless, không cần app.
+Headless `crew run anti --resume <conversationId>` hoặc `crew run codex --resume
+<conversationId>` (xem Bước 6). Không cần app cho cả hai.
