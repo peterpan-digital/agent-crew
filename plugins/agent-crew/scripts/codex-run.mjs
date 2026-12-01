@@ -62,7 +62,9 @@ import { LIVENESS_RECHECK_MS, createLivenessProbe } from "./lib/codex-liveness.m
 import { awakeDeadline, createAwakeClock, sleepNote, sleptSuffix } from "./lib/awake-clock.mjs";
 import { codexExitDetail, collectCodexError } from "./lib/codex-failure.mjs";
 import { loadCrewConfig } from "./lib/crew-config.mjs";
-import { codexProfileArgs, denialHint, planWriteSandbox, probeCodexProfile, sandboxDenials } from "./lib/write-sandbox.mjs";
+import {
+  SEATBELT, codexProfileArgs, codexSeatbeltProfile, denialHint, planWriteSandbox, probeCodexProfile, probeCodexSeatbelt, sandboxDenials,
+} from "./lib/write-sandbox.mjs";
 import { assertAccount, listWorkspaceProfiles, resolveWorkspaceProfile, tokenEmail } from "./lib/workspace-cli-profile.mjs";
 // Dời sang crew-guards để anti-run dùng chung; giữ export ở đây cho test và nơi gọi cũ.
 export { resolveLogDir };
@@ -379,19 +381,27 @@ function collectThreadId(line, prev) {
   return typeof d.thread_id === "string" && d.thread_id ? d.thread_id : prev;
 }
 
-function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null }) {
+function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null, outerSeatbelt = false }) {
   // workspace-write denies network by default, and the explicit --sandbox flag
   // outranks sandbox_mode in config.toml. Every network-bound job (GSC, GA4,
   // any crawl) returned BLOCKED with unresolvable DNS until this was set.
   // Có sandbox ghi thì profile thay cả `--sandbox` lẫn cờ mạng: profile tự mở mạng,
   // và vùng ghi hẹp hơn workspace-write (chỉ vùng của job, không cả workspace).
-  const POLICY = profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"];
+  // Seatbelt của crew bọc ngoài (outerSeatbelt): Codex tắt seatbelt của chính nó
+  // (`danger-full-access`, mạng mở sẵn) — lồng hai lớp thì Codex chết `sandbox_apply`.
+  // `--sandbox` đứng trước `resume` vẫn tới lượt resume (đo 23/09, xem dưới).
+  // CREW_WRITE_SANDBOX phải tới tận shell của worker để công cụ biết chạy Chrome
+  // `--no-sandbox`. Env của tiến trình không đủ: `shell_environment_policy.inherit
+  // = "core"` trong config.toml lọc mất nó (đo 01/12/2026), nên đặt qua `-c`.
+  const POLICY = outerSeatbelt
+    ? ["-c", 'shell_environment_policy.set.CREW_WRITE_SANDBOX="seatbelt"']
+    : profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"];
   const args = [
     "exec",
     "--json",                        // JSONL events: the heartbeat this adapter watches
     "-C", workspace,
     // default: a worker writes inside the workspace, nowhere else
-    ...(profileArgs ? [] : ["--sandbox", sandboxMode]),
+    ...(outerSeatbelt ? ["--sandbox", "danger-full-access"] : profileArgs ? [] : ["--sandbox", sandboxMode]),
     // Only on a fresh run. On a resume this same `-c` goes AFTER the subcommand
     // -- see below, and do not "tidy" it back up here.
     ...(resumeId ? [] : POLICY),
@@ -485,15 +495,25 @@ function prepareRun(options) {
 
   // Sandbox ghi: quyết trước khi soạn brief, vì hợp đồng trong brief nói với worker
   // vùng ghi có bị hệ điều hành khoá hay không.
-  const writeSandbox = planWriteSandbox({
-    manifest: options.manifest ? readManifest(options.manifest) : null,
+  // Mặc định crew bọc Codex bằng seatbelt của chính crew (Chrome và công cụ hệ thống
+  // chạy được, chỉ GHI bị khoá); thử không đạt thì rơi về permission profile của
+  // Codex, rồi mới tới chạy không khoá. `codexSandbox: "permissions"` ép đường cũ.
+  const manifest = options.manifest ? readManifest(options.manifest) : null;
+  const plan = (kind, probe) => planWriteSandbox({
+    manifest,
     seq: options.job ? Number(options.job) : null,
     workspace,
     enabled: writeSandboxEnabled(workspace),
     skipReason: sandboxMode !== "workspace-write" ? `--sandbox-mode ${sandboxMode}: job chạy ngoài sandbox` : null,
-    kind: "codex-permissions",
-    probe: () => probeCodexProfile(),
+    kind,
+    probe,
   });
+  let writeSandbox = codexSandboxKind(workspace) === "seatbelt" ? plan("seatbelt", () => probeCodexSeatbelt()) : null;
+  if (!writeSandbox?.kind) {
+    const fallback = plan("codex-permissions", () => probeCodexProfile());
+    if (writeSandbox && fallback?.kind) fallback.seatbeltSkipped = writeSandbox.reason;
+    writeSandbox = fallback ?? writeSandbox;
+  }
 
   // The log lives in the layout's logDir (see resolveLogDir).
   const logDir = resolveLogDir(evidenceAbs, workspace, layout);
@@ -513,6 +533,11 @@ function prepareRun(options) {
   });
 
   return { workspace, evidenceAbs, promptText, timeout, timeoutMs, effort, logDir, base, sandboxMode, resumeId, writeSandbox };
+}
+
+/** `codexSandbox` của crew.config.json: "seatbelt" (mặc định) hoặc "permissions"; config hỏng thì mặc định. */
+function codexSandboxKind(workspace) {
+  try { return loadCrewConfig(workspace).codexSandbox; } catch { return "seatbelt"; }
 }
 
 /** `writeSandbox` của crew.config.json; config hỏng thì để mặc định (bật) — lỗi config báo ở chỗ khác. */
@@ -553,13 +578,19 @@ export async function codexRun(options) {
   if (writeSandbox && options.manifest && options.job) {
     try { updateJobSync(options.manifest, Number(options.job), { writeSandbox }); } catch { /* sổ chỉ là bookkeeping ở đây */ }
   }
-  const profileArgs = writeSandbox?.kind ? codexProfileArgs({ workspace, ...writeSandbox }) : null;
+  const profileArgs = writeSandbox?.kind === "codex-permissions" ? codexProfileArgs({ workspace, ...writeSandbox }) : null;
+  // Seatbelt của crew bọc cả tiến trình Codex (kể cả lượt cứu handoff).
+  const outerProfile = writeSandbox?.kind === "seatbelt" ? codexSeatbeltProfile({ workspace, ...writeSandbox }) : null;
+  const outerSeatbelt = Boolean(outerProfile);
   const idleMs = options.idle ? parseDuration(options.idle) : DEFAULT_IDLE_MS;
 
   // Minted before anything is spawned. A job that cannot get a token must fail
   // here with the reason, rather than spawn and let the worker walk into a 401
   // it has no way to read as "the dispatcher could not authenticate".
   const extraEnv = {};
+  // Báo cho công cụ trong workspace biết đang chạy trong sandbox ghi của crew: Chrome
+  // phải chạy `--no-sandbox` (không dựng được seatbelt lồng trong seatbelt).
+  if (writeSandbox?.kind) extraEnv.CREW_WRITE_SANDBOX = writeSandbox.kind;
   if (resolveWorkspaceCli(options)) {
     const { dir, source, expected } = workspaceProfileFor(options);
     const shown = displayCredentialDir(dir);
@@ -592,7 +623,7 @@ export async function codexRun(options) {
   assertSidecarsAbsent([streamPath, lastMessagePath]);
 
   const version = codexVersion();
-  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs });
+  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs, outerSeatbelt });
   const stream = makeStreamWriter(streamPath);
   if (writeSandbox && !writeSandbox.kind && sandboxMode === "workspace-write") {
     const line = `chạy không có sandbox ghi (${writeSandbox.reason}) — collect sẽ đoán phạm vi theo giờ như trước`;
@@ -621,7 +652,7 @@ export async function codexRun(options) {
 
   return new Promise((resolveRun, rejectRun) => {
     const startedAt = new Date();
-    const child = spawn("codex", args, {
+    const child = spawn(outerProfile ? SEATBELT : "codex", outerProfile ? ["-p", outerProfile, "codex", ...args] : args, {
       cwd: workspace,
       // MWG_CREW_ROLE stops a worker reading the skill and dispatching further;
       // workerEnv also strips the vars a worker must never carry. See STRIPPED_ENV.
@@ -707,11 +738,13 @@ export async function codexRun(options) {
       if (timedOut && threadId && !evidenceHasStatus(evidenceAbs)) {
         handoffRescue = await runHandoffRescue({
           args: buildArgs({
-            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs,
+            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt,
             lastMessagePath: join(logDir, `${base}.codex-handoff-last-message.txt`),
           }),
           prompt: handoffRescuePrompt(relative(workspace, evidenceAbs).split(sep).join("/")),
           workspace,
+          seatbeltProfile: outerProfile,
+          env: writeSandbox?.kind ? { CREW_WRITE_SANDBOX: writeSandbox.kind } : {},
           evidenceAbs,
           stream,
           hardMs: Math.min(HANDOFF_RESCUE_MS, timeoutMs),

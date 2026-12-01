@@ -20,8 +20,11 @@ import { addJob, claimRunSlot, createRun, readManifest, updateJob } from "../scr
 import { collectWriteScope, sandboxAllows } from "../scripts/crew-scope.mjs";
 import { WRITE_LOCK_LINE } from "../scripts/crew-guards.mjs";
 import {
-  SEATBELT, codexProfileArgs, planWriteSandbox, probeCodexProfile, probeSeatbelt, sandboxDenials, seatbeltProfile, writeScopeFor,
+  CODEX_HOME_WRITABLE, SEATBELT, codexProfileArgs, codexSeatbeltProfile, planWriteSandbox, probeCodexProfile, probeCodexSeatbelt,
+  probeSeatbelt, sandboxDenials, seatbeltProfile, writeScopeFor,
 } from "../scripts/lib/write-sandbox.mjs";
+import { homedir } from "node:os";
+import { loadCrewConfig } from "../scripts/lib/crew-config.mjs";
 import { FIXTURE_BIN, MODULE_ROOT, makeChecker, tmpWorkspace, writeFile } from "./helpers.mjs";
 
 const t = makeChecker("write-sandbox");
@@ -37,6 +40,12 @@ function newRun(jobs) {
   return { ws, manifestPath, brief };
 }
 const env = (extra = {}) => ({ ...process.env, PATH: `${FIXTURE_BIN}:${process.env.PATH}`, ...extra });
+/** Ghi thêm khoá vào crew.config.json của workspace thử. */
+function useConfig(ws, patch) {
+  const cfg = join(ws, "crew.config.json");
+  const cur = existsSync(cfg) ? JSON.parse(readFileSync(cfg, "utf8")) : {};
+  writeFileSync(cfg, JSON.stringify({ ...cur, ...patch }));
+}
 
 // --- vùng ghi = đúng cái cổng collect cho phép --------------------------------------------
 {
@@ -107,7 +116,9 @@ function codexJob(s, { mode = "argvdump", extra = [], e = {} } = {}) {
   return { exit: p.status, err: p.stderr ?? "", body: existsSync(join(s.ws, ev)) ? readFileSync(join(s.ws, ev), "utf8") : "" };
 }
 {
+  // Đường cũ (permission profile của Codex), ép bằng config.
   const s = newRun([{ ev: "c-1.md", allow: ["src/"] }]);
+  useConfig(s.ws, { codexSandbox: "permissions" });
   const r = codexJob(s, { e: { FAKE_SANDBOX: "enforce" } });
   const job = readManifest(s.manifestPath).jobs[0];
   t.check("codex có sandbox: job chạy", r.exit, 0);
@@ -117,21 +128,25 @@ function codexJob(s, { mode = "argvdump", extra = [], e = {} } = {}) {
   t.check("...sổ ghi kind + vùng ghi", `${job.writeSandbox?.kind}/${job.writeSandbox?.writable?.join(",")}`, "codex-permissions/tasks/t,src");
 
   const b = newRun([{ ev: "c-1.md" }]);
+  useConfig(b.ws, { codexSandbox: "permissions" });
   codexJob(b, { mode: "briefdump", e: { FAKE_SANDBOX: "enforce" } });
   t.check("...brief nói với worker vùng ghi bị khoá", readFileSync(join(b.ws, RUN_REL, "c-1.md"), "utf8").includes(WRITE_LOCK_LINE), true);
 
   const mcp = newRun([{ ev: "c-1.md" }]);
+  useConfig(mcp.ws, { codexSandbox: "permissions" });
   codexJob(mcp, { mode: "mcp_call", e: { FAKE_SANDBOX: "enforce" } });
   t.check("job gọi MCP: sổ ghi sandboxBypass (MCP nằm ngoài profile)", (readManifest(mcp.manifestPath).jobs[0].sandboxBypass ?? []).join(","), "node_repl.js");
 
   const resume = newRun([{ ev: "c-1.md" }]);
+  useConfig(resume.ws, { codexSandbox: "permissions" });
   const rr = codexJob(resume, { mode: "thread", extra: ["--resume", "01a04169-2763-79d1-9037-6dc85981fad1"], e: { FAKE_SANDBOX: "enforce" } });
   t.check("resume: profile đứng SAU `resume <id>` (đứng trước thì Codex bỏ -c)",
     /resume 01a04169-2763-79d1-9037-6dc85981fad1 -c default_permissions=/.test(rr.body), true);
 }
 {
+  // Cả hai tự thử đều hỏng: seatbelt (codex không khởi động dưới profile) rồi profile Codex (không chặn).
   const s = newRun([{ ev: "c-1.md" }]);
-  const r = codexJob(s);
+  const r = codexJob(s, { e: { FAKE_VERSION_FAIL: "1" } });
   const job = readManifest(s.manifestPath).jobs[0];
   t.check("probe không đạt: chạy như cũ (--sandbox workspace-write)", /--sandbox workspace-write/.test(r.body), true);
   t.check("...sổ ghi kind null + lý do", `${job.writeSandbox?.kind}/${/tự thử chặn không đạt/.test(job.writeSandbox?.reason ?? "")}`, "null/true");
@@ -146,6 +161,75 @@ function codexJob(s, { mode = "argvdump", extra = [], e = {} } = {}) {
   writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, "utf8")), writeSandbox: false }));
   codexJob(off, { e: { FAKE_SANDBOX: "enforce" } });
   t.check("crew.config.json writeSandbox: false → không khoá", /writeSandbox: false/.test(readManifest(off.manifestPath).jobs[0].writeSandbox?.reason ?? ""), true);
+}
+
+// --- seatbelt bọc Codex: profile, tự thử, config ------------------------------------------
+{
+  const prof = codexSeatbeltProfile({ workspace: "/h/me/ws", writable: ["run"], readOnly: ["run/manifest.json"], home: "/h/me", homeWritable: [".codex"] });
+  const lines = prof.split("\n");
+  const at = (needle) => lines.findIndex((l) => l.includes(needle));
+  t.check("profile Codex: chặn ghi $HOME", at('(deny file-write* (subpath "/h/me"))') > 0, true);
+  t.check("...mở ~/.codex SAU luật chặn $HOME", at('"/h/me/.codex"') > at('(subpath "/h/me"))'), true);
+  t.check("...chặn workspace SAU luật $HOME (workspace nằm dưới $HOME)", at('(deny file-write* (subpath "/h/me/ws"))') > at('"/h/me/.codex"'), true);
+  t.check("...mở vùng ghi sau, khoá lại sổ cuối cùng", at('(allow file-write* (subpath "/h/me/ws/run"))') < at('(deny file-write* (subpath "/h/me/ws/run/manifest.json"))'), true);
+  t.check("...danh sách mặc định có ~/.codex và khoá heavy", CODEX_HOME_WRITABLE.includes(".codex") && CODEX_HOME_WRITABLE.includes(".cache/heavy-queue"), true);
+  t.check("config: codexSandbox mặc định seatbelt", loadCrewConfig(tmpWorkspace("wsbx-cfg-")).codexSandbox, "seatbelt");
+  const bad = tmpWorkspace("wsbx-cfg-");
+  useConfig(bad, { codexSandbox: "off" });
+  let err = "";
+  try { loadCrewConfig(bad); } catch (e) { err = e.message; }
+  t.check("config: codexSandbox lạ bị từ chối", /codexSandbox phải là/.test(err), true);
+}
+if (existsSync(SEATBELT)) {
+  const saved = process.env.PATH;
+  process.env.PATH = `${FIXTURE_BIN}:${saved}`;
+  const ok = probeCodexSeatbelt();
+  process.env.FAKE_VERSION_FAIL = "1";
+  const dead = probeCodexSeatbelt();
+  delete process.env.FAKE_VERSION_FAIL;
+  process.env.PATH = saved;
+  t.check("probe seatbelt Codex đạt trên máy này", `${ok.ok}/${ok.reason}`, "true/null");
+  t.check("...codex không khởi động dưới profile → không đạt, nói rõ", `${dead.ok}/${/không khởi động/.test(dead.reason)}`, "false/true");
+
+  // Mặc định: Codex chạy trong seatbelt của crew, seatbelt riêng của Codex tắt.
+  const s = newRun([{ ev: "c-1.md", allow: ["src/"] }]);
+  const r = codexJob(s);
+  const job = readManifest(s.manifestPath).jobs[0];
+  t.check("seatbelt Codex: job chạy", r.exit, 0);
+  t.check("...argv tắt seatbelt riêng của Codex", /--sandbox danger-full-access/.test(r.body), true);
+  t.check("...không còn permission profile", /default_permissions/.test(r.body), false);
+  t.check("...không còn cờ mạng cũ", /network_access/.test(r.body), false);
+  t.check("...đặt CREW_WRITE_SANDBOX cho shell worker qua -c (inherit=core lọc env)", /-c shell_environment_policy\.set\.CREW_WRITE_SANDBOX="seatbelt"/.test(r.body), true);
+  t.check("...sổ ghi kind seatbelt + vùng ghi", `${job.writeSandbox?.kind}/${job.writeSandbox?.writable?.join(",")}`, "seatbelt/tasks/t,src");
+  t.check("...stderr không cảnh báo danger-full-access (đó là lớp trong, crew vẫn khoá)", /CẢNH BÁO/.test(r.err), false);
+
+  const resume = newRun([{ ev: "c-1.md" }]);
+  const rr = codexJob(resume, { mode: "thread", extra: ["--resume", "01a04169-2763-79d1-9037-6dc85981fad1"] });
+  t.check("resume trong seatbelt: --sandbox danger-full-access đứng trước `resume`",
+    /--sandbox danger-full-access .*resume 01a04169-2763-79d1-9037-6dc85981fad1/.test(rr.body), true);
+  t.check("...-c CREW_WRITE_SANDBOX đứng SAU `resume <id>` (trước thì Codex bỏ -c)",
+    /resume 01a04169-2763-79d1-9037-6dc85981fad1 -c shell_environment_policy\.set\.CREW_WRITE_SANDBOX=/.test(rr.body), true);
+
+  // Chặn thật: worker ghi trong vùng được, ngoài vùng và $HOME bị chặn, thấy CREW_WRITE_SANDBOX.
+  const w = newRun([{ ev: "c-1.md" }]);
+  const inside = join(w.ws, RUN_REL, "data.txt");
+  const outside = join(w.ws, "plans", "x.md");
+  const homeFile = join(homedir(), `.crew-test-home-write-${process.pid}`);
+  mkdirSync(join(w.ws, "plans"));
+  const wr = codexJob(w, { mode: "write_outside", e: { FAKE_INSIDE: inside, FAKE_OUTSIDE: outside, FAKE_HOME_FILE: homeFile } });
+  const leaked = existsSync(homeFile);
+  if (leaked) rmSync(homeFile);
+  t.check("...worker ghi trong vùng được", `${wr.exit}/${existsSync(inside)}`, "0/true");
+  t.check("...ghi ngoài vùng bị chặn", existsSync(outside), false);
+  t.check("...ghi $HOME bị chặn", leaked, false);
+  t.check("...worker thấy CREW_WRITE_SANDBOX=seatbelt", /CREW_WRITE_SANDBOX=seatbelt/.test(wr.body), true);
+
+  // Seatbelt hỏng nhưng profile Codex đạt: rơi về đường cũ, sổ nói vì sao.
+  const f = newRun([{ ev: "c-1.md" }]);
+  const fr = codexJob(f, { e: { FAKE_VERSION_FAIL: "1", FAKE_SANDBOX: "enforce" } });
+  const fj = readManifest(f.manifestPath).jobs[0];
+  t.check("seatbelt hỏng → profile Codex", `${fj.writeSandbox?.kind}/${/default_permissions="crew-job"/.test(fr.body)}`, "codex-permissions/true");
+  t.check("...sổ ghi lý do bỏ seatbelt", /không khởi động/.test(fj.writeSandbox?.seatbeltSkipped ?? ""), true);
 }
 
 // --- anti-run: seatbelt thật quanh agy giả ----------------------------------------------

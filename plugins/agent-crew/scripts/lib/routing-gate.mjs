@@ -94,7 +94,7 @@ const CONSIDER_BODY = [
   "- Anti (`--tier standard`): research, tra cứu, tổng hợp, việc theo rule có sẵn;",
   "- session con: phần đáng thành task riêng (nhánh/PR riêng, chạy song song lâu);",
   "- Claude giữ: phần cần nhìn và phán đoán (chọn ý, duyệt hình, quyết thiết kế, nghiệp vụ),",
-  "  phần cần công cụ worker không có (vd. Chrome), và nghiệm thu bằng chứng.",
+  "  phần cần công cụ worker không có (vd. Chrome thật đã đăng nhập), và nghiệm thu bằng chứng.",
   "Phần Claude giữ chạy song song với job đã giao. Tự làm cả việc chỉ khi cả việc ước",
   "< ~10 lượt gọi tool **và** < 3 file, hoặc không phần nào tách ra được — nói vì sao.",
   "Worker từng lỗi không phải lý do bỏ giao: lỗi transport thì báo owner; bối cảnh dài thì để",

@@ -137,7 +137,12 @@ export function loadCrewConfig(workspace) {
   // lệ cần ghi rải rác mà không khai được --allow; khi đó cổng collect đoán theo giờ.
   const writeSandbox = raw.writeSandbox ?? true;
   if (typeof writeSandbox !== "boolean") fail(`writeSandbox phải là true | false, nhận ${JSON.stringify(raw.writeSandbox)}`);
-  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox });
+  // Cách khoá ghi job Codex. "seatbelt" (mặc định): crew bọc cả tiến trình Codex,
+  // Codex tắt seatbelt riêng — Chrome và công cụ hệ thống chạy được. "permissions":
+  // permission profile của chính Codex như trước 01/12/2026 (Chrome chết exit 134).
+  const codexSandbox = raw.codexSandbox ?? "seatbelt";
+  if (!["seatbelt", "permissions"].includes(codexSandbox)) fail(`codexSandbox phải là "seatbelt" | "permissions", nhận ${JSON.stringify(raw.codexSandbox)}`);
+  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox, codexSandbox });
 }
 
 /** Prompt có nhắc API tốn tiền nào không (so tên, không phân biệt hoa thường). */

@@ -319,7 +319,11 @@ liệu thật. **Job cần một trong hai cờ, ra `401`, hoặc gate đỏ `KH
 đọc `references/quyen-han-worker.md`.**
 
 **Sandbox ghi (tự bật, không cần cờ).** Job có sổ thì worker chỉ ghi được thư mục của run, các
-đường `--allow` và thư mục tạm — Codex qua permission profile, agy headless qua `sandbox-exec`.
+đường `--allow` và thư mục tạm — Codex và agy headless đều nằm trong `sandbox-exec` của crew (Codex
+tắt seatbelt riêng, nên Chrome headless chạy được; Codex còn bị chặn ghi `$HOME` trừ `~/.codex`,
+cache và khoá `heavy`). Crew đặt `CREW_WRITE_SANDBOX` cho worker: công cụ gọi Chrome phải thêm
+`--no-sandbox` khi thấy biến này. `codexSandbox: "permissions"` trong `crew.config.json` ép Codex về
+permission profile cũ (Chrome chết exit 134).
 Worker bị chặn thì stderr in `crew amend "$MP" --job N --allow <thư mục> --note "..."` rồi bắn lại
 kèm `--resume <thread>`; khai thêm chỉ khi việc thật sự cần chỗ đó. Stderr báo "chạy không có
 sandbox ghi" (tự thử không đạt, `danger-full-access`, Anti app, `writeSandbox: false`) thì job

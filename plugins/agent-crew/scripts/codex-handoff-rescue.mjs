@@ -12,6 +12,7 @@
  * worker không token Workspace. Prompt cứu không ép được worker, nên trần ngắn.
  */
 import { spawn } from "node:child_process";
+import { SEATBELT } from "./lib/write-sandbox.mjs";
 import { existsSync } from "node:fs";
 import { awakeDeadline, createAwakeClock, sleepNote, sleptSuffix } from "./lib/awake-clock.mjs";
 import { codexTurnUsage, evidenceHasStatus, readWorkerStatus, workerEnv } from "./crew-guards.mjs";
@@ -26,13 +27,16 @@ const DRAIN_MS = 2_000;
  * gốc. Không bao giờ reject: lượt cứu hỏng thì job được chấm như chưa từng cứu.
  * → `{ran, ok, durationSec, killedFor?, usage?}`; `ok` = evidence giờ đọc ra CONTINUE.
  */
-export function runHandoffRescue({ args, prompt, workspace, evidenceAbs, stream, hardMs, idleMs, now, sleepTickMs }) {
+export function runHandoffRescue({ args, prompt, workspace, evidenceAbs, stream, hardMs, idleMs, now, sleepTickMs, seatbeltProfile = null, env = {} }) {
   const started = Date.now();
   stream.note(`handoff rescue: resume thread để worker ghi handoff, tối đa ${Math.round(hardMs / 1000)}s`);
   return new Promise((resolveRescue) => {
     let child;
     try {
-      child = spawn("codex", args, { cwd: workspace, env: workerEnv({}), stdio: ["pipe", "pipe", "pipe"], detached: true });
+      // Job gốc chạy trong seatbelt của crew thì lượt cứu cũng vậy: cùng khoá ghi.
+      child = spawn(seatbeltProfile ? SEATBELT : "codex", seatbeltProfile ? ["-p", seatbeltProfile, "codex", ...args] : args, {
+        cwd: workspace, env: workerEnv(env), stdio: ["pipe", "pipe", "pipe"], detached: true,
+      });
     } catch (err) {
       stream.note(`handoff rescue could not run: ${err.message}`);
       resolveRescue({ ran: false, ok: false, durationSec: 0, killedFor: `could not run codex: ${err.message}` });

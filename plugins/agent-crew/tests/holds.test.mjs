@@ -428,6 +428,10 @@ t.check("MANIFEST_VERSION không nâng", MANIFEST_VERSION, 3);
     env: { ...process.env, PATH: `${FIXTURE_BIN}:${process.env.PATH}`, FAKE_MODE: mode,
       FAKE_EVIDENCE: join(ws, evidence), FAKE_MANIFEST: manifestPath },
   });
+  // Seatbelt của crew (mặc định) khoá sổ chỉ đọc nên worker thật không sửa được holds;
+  // vân tay là lớp thứ hai cho job chạy không khoá. Ép đường đó để kiểm lớp thứ hai.
+  const cfg = join(ws, "crew.config.json");
+  writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, "utf8")), codexSandbox: "permissions" }));
   const r = run("holds_tamper");
   const job = readManifest(manifestPath).jobs[0];
   t.check("codex-run: job vẫn kết thúc bình thường", `${r.status}:${job.status}`, "0:done");

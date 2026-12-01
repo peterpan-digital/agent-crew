@@ -155,7 +155,9 @@ function spawnAgy({ promptText, workspace, model, timeout, agyMode, resumeId, sa
         // path -- this one runs unsandboxed and with --dangerously-skip-permissions.
         // The worker role is set here, not by a `CREW_ROLE=worker` prefix the
         // dispatcher has to remember: a forgotten prefix let the worker dispatch.
-        env: stripUnsafeEnv({ ...process.env, ...WORKER_ROLE_ENV }),
+        // CREW_WRITE_SANDBOX: công cụ trong workspace biết đang ở trong seatbelt của
+        // crew, nên chạy Chrome `--no-sandbox` (Chrome không dựng seatbelt lồng được).
+        env: stripUnsafeEnv({ ...process.env, ...WORKER_ROLE_ENV, ...(sandboxProfile ? { CREW_WRITE_SANDBOX: "seatbelt" } : {}) }),
       });
     } catch (err) {
       resolveRun({ status: null, signal: null, stdout: "", stderr: "", error: err });
