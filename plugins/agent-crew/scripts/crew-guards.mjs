@@ -293,7 +293,13 @@ export function parseDuration(value) {
   // legitimate 90-second job got killed at 60. A typo has to be rejected, not
   // reinterpreted as a smaller number.
   if (!/^(?:\d+(?:\.\d+)?[hms])+$/.test(text)) {
-    throw new GuardError(`cannot parse duration "${value}"`, 'use forms like "90s", "15m", "1h30m"');
+    // Gõ nhầm hay gặp (đo 01/12/2026: `--timeout 40ms` bị trả, phải bắn lại): đoán sẵn
+    // dạng đúng để dispatcher sửa trong một lần, không đoán thay mà chạy.
+    const minutes = /^(\d+)\s*(?:ms|mins?|minutes?|phút|p)?$/i.exec(text)?.[1];
+    const hours = /^(\d+)\s*(?:hrs?|hours?|giờ|g)$/i.exec(text)?.[1];
+    const guess = minutes ? `${minutes}m` : hours ? `${hours}h` : null;
+    const hint = guess ? `ý là "${guess}"? ` : "";
+    throw new GuardError(`cannot parse duration "${value}"`, `${hint}crew không nhận mili giây; dùng dạng "90s", "15m", "1h30m"`);
   }
   const matches = [...text.matchAll(/(\d+(?:\.\d+)?)(h|m|s)/g)];
   if (matches.length === 0) {

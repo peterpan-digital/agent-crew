@@ -31,6 +31,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { allowedFor, guardLists } from "../crew-scope.mjs";
 import { layoutOf } from "./crew-layout.mjs";
 
@@ -152,6 +153,23 @@ export function codexSeatbeltProfile({ workspace, writable, readOnly = [], home 
     ...readOnly.map((r) => `(deny file-write* (subpath ${sb(join(ws, r))}))`),
     "",
   ].join("\n");
+}
+
+/** Wrapper Chrome cho worker trong sandbox ghi: xem `scripts/bin/chrome-in-crew-sandbox`. */
+export const CHROME_WRAPPER = fileURLToPath(new URL("../bin/chrome-in-crew-sandbox", import.meta.url));
+const DEFAULT_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+/**
+ * Biến môi trường crew đặt cho công cụ của worker khi job có khoá ghi:
+ * `CREW_WRITE_SANDBOX` (loại khoá) và `CHROME_BIN` trỏ vào wrapper — mọi công cụ
+ * trong repo gọi Chrome qua `CHROME_BIN` (kit listing, guide PDF, Remotion), nên
+ * một chỗ chặn được mọi lần Chrome sập bật hộp "đóng bất ngờ" (đo 01/12/2026).
+ * Chrome thật đi qua `CREW_REAL_CHROME_BIN`. Không khoá → `{}`.
+ */
+export function sandboxToolEnv(kind, env = process.env) {
+  if (!kind) return {};
+  const own = env.CHROME_BIN && env.CHROME_BIN !== CHROME_WRAPPER ? env.CHROME_BIN : null;
+  return { CREW_WRITE_SANDBOX: kind, CHROME_BIN: CHROME_WRAPPER, CREW_REAL_CHROME_BIN: env.CREW_REAL_CHROME_BIN || own || DEFAULT_CHROME };
 }
 
 /**

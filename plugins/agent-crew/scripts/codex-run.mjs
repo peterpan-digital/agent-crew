@@ -25,7 +25,7 @@
  * The prompt goes in on stdin rather than argv: a brief is a file, and argv has
  * a length limit that a long brief can reach.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { join, relative, resolve, sep } from "node:path";
 import { isWorkerRole } from "./lib/crew-role.mjs";
@@ -61,9 +61,11 @@ import { evidenceHasStatus, runHandoffRescue } from "./codex-handoff-rescue.mjs"
 import { LIVENESS_RECHECK_MS, createLivenessProbe } from "./lib/codex-liveness.mjs";
 import { awakeDeadline, createAwakeClock, sleepNote, sleptSuffix } from "./lib/awake-clock.mjs";
 import { codexExitDetail, collectCodexError } from "./lib/codex-failure.mjs";
+import { MODEL_UNAVAILABLE, markUnavailable, unavailableModels } from "./lib/codex-model-availability.mjs";
 import { loadCrewConfig } from "./lib/crew-config.mjs";
 import {
   SEATBELT, codexProfileArgs, codexSeatbeltProfile, denialHint, planWriteSandbox, probeCodexProfile, probeCodexSeatbelt, sandboxDenials,
+  sandboxToolEnv,
 } from "./lib/write-sandbox.mjs";
 import { assertAccount, listWorkspaceProfiles, resolveWorkspaceProfile, tokenEmail } from "./lib/workspace-cli-profile.mjs";
 // Dời sang crew-guards để anti-run dùng chung; giữ export ở đây cho test và nơi gọi cũ.
@@ -381,7 +383,7 @@ function collectThreadId(line, prev) {
   return typeof d.thread_id === "string" && d.thread_id ? d.thread_id : prev;
 }
 
-function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null, outerSeatbelt = false }) {
+function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null, outerSeatbelt = false, shellEnv = {} }) {
   // workspace-write denies network by default, and the explicit --sandbox flag
   // outranks sandbox_mode in config.toml. Every network-bound job (GSC, GA4,
   // any crawl) returned BLOCKED with unresolvable DNS until this was set.
@@ -390,12 +392,11 @@ function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "w
   // Seatbelt của crew bọc ngoài (outerSeatbelt): Codex tắt seatbelt của chính nó
   // (`danger-full-access`, mạng mở sẵn) — lồng hai lớp thì Codex chết `sandbox_apply`.
   // `--sandbox` đứng trước `resume` vẫn tới lượt resume (đo 23/09, xem dưới).
-  // CREW_WRITE_SANDBOX phải tới tận shell của worker để công cụ biết chạy Chrome
-  // `--no-sandbox`. Env của tiến trình không đủ: `shell_environment_policy.inherit
-  // = "core"` trong config.toml lọc mất nó (đo 01/12/2026), nên đặt qua `-c`.
-  const POLICY = outerSeatbelt
-    ? ["-c", 'shell_environment_policy.set.CREW_WRITE_SANDBOX="seatbelt"']
-    : profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"];
+  // Biến cho công cụ của worker (CREW_WRITE_SANDBOX, CHROME_BIN → wrapper) phải tới tận
+  // shell của worker. Env của tiến trình không đủ: `shell_environment_policy.inherit =
+  // "core"` trong config.toml lọc mất chúng (đo 01/12/2026), nên đặt qua `-c`.
+  const ENV = Object.entries(shellEnv).flatMap(([k, v]) => ["-c", `shell_environment_policy.set.${k}=${JSON.stringify(String(v))}`]);
+  const POLICY = [...(outerSeatbelt ? [] : profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"]), ...ENV];
   const args = [
     "exec",
     "--json",                        // JSONL events: the heartbeat this adapter watches
@@ -590,7 +591,8 @@ export async function codexRun(options) {
   const extraEnv = {};
   // Báo cho công cụ trong workspace biết đang chạy trong sandbox ghi của crew: Chrome
   // phải chạy `--no-sandbox` (không dựng được seatbelt lồng trong seatbelt).
-  if (writeSandbox?.kind) extraEnv.CREW_WRITE_SANDBOX = writeSandbox.kind;
+  const toolEnv = sandboxToolEnv(writeSandbox?.kind);
+  Object.assign(extraEnv, toolEnv);
   if (resolveWorkspaceCli(options)) {
     const { dir, source, expected } = workspaceProfileFor(options);
     const shown = displayCredentialDir(dir);
@@ -623,7 +625,7 @@ export async function codexRun(options) {
   assertSidecarsAbsent([streamPath, lastMessagePath]);
 
   const version = codexVersion();
-  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs, outerSeatbelt });
+  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs, outerSeatbelt, shellEnv: toolEnv });
   const stream = makeStreamWriter(streamPath);
   if (writeSandbox && !writeSandbox.kind && sandboxMode === "workspace-write") {
     const line = `chạy không có sandbox ghi (${writeSandbox.reason}) — collect sẽ đoán phạm vi theo giờ như trước`;
@@ -738,13 +740,13 @@ export async function codexRun(options) {
       if (timedOut && threadId && !evidenceHasStatus(evidenceAbs)) {
         handoffRescue = await runHandoffRescue({
           args: buildArgs({
-            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt,
+            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt, shellEnv: toolEnv,
             lastMessagePath: join(logDir, `${base}.codex-handoff-last-message.txt`),
           }),
           prompt: handoffRescuePrompt(relative(workspace, evidenceAbs).split(sep).join("/")),
           workspace,
           seatbeltProfile: outerProfile,
-          env: writeSandbox?.kind ? { CREW_WRITE_SANDBOX: writeSandbox.kind } : {},
+          env: toolEnv,
           evidenceAbs,
           stream,
           hardMs: Math.min(HANDOFF_RESCUE_MS, timeoutMs),
@@ -803,6 +805,12 @@ export async function codexRun(options) {
         // Carried so the failure path still records that a rescue was tried.
         if (handoffRescue) err.handoffRescue = handoffRescue;
         if (sandboxDenied) err.sandboxDenied = sandboxDenied;
+        // Tài khoản từ chối model: main ghi sổ cấm và bắn lại bằng model kế tiếp
+        // của bậc, nên cần biết lý do và hai sidecar để dọn trước lượt mới.
+        if (streamError && MODEL_UNAVAILABLE.test(streamError)) {
+          err.modelUnavailable = streamError;
+          err.sidecars = [streamPath, lastMessagePath];
+        }
         rejectRun(err);
         return;
       }
@@ -968,6 +976,31 @@ export async function codexRun(options) {
 
     child.stdin.end(promptText);
   });
+}
+
+/**
+ * Model kế tiếp cho job có `--tier` khi model hiện tại bị tài khoản từ chối:
+ * `liveCodexModels` đã bỏ model trong sổ cấm, nên `resolveTier` chọn bản khác.
+ * Ghi model mới + note vào sổ. Job không có tier (chọn model tay) → null: đổi
+ * model ngoài ý dispatcher là đoán.
+ */
+async function fallbackModel(opts, why) {
+  if (!opts.manifest || !opts.job) return null;
+  try {
+    const { readManifest, updateJob, appendNote } = await import("./crew-manifest.mjs");
+    const job = readManifest(opts.manifest).jobs.find((j) => j.seq === Number(opts.job));
+    if (!job?.tier) return null;
+    const { liveCodexModels, resolveTier } = await import("./lib/model-tiers.mjs");
+    const r = resolveTier({ worker: "codex", tier: job.tier, liveCodexModels: liveCodexModels() });
+    if (!r.model || r.model === opts.model) return null;
+    const note = `${why}: đổi sang ${r.model} (bậc ${job.tier}), sổ cấm ở ~/.config/agent-crew/codex-unavailable-models.json`;
+    updateJob(opts.manifest, Number(opts.job), { model: r.model, ...(opts.effort ? {} : { effort: r.effort }) });
+    appendNote(opts.manifest, Number(opts.job), note);
+    console.error(`codex-run: ${note}`);
+    return { model: r.model, ...(opts.effort ? {} : { effort: r.effort }) };
+  } catch {
+    return null;
+  }
 }
 
 export { CodexRunError };
@@ -1187,11 +1220,32 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // Set before dispatch so the failure paths above already have it. An absent
     // field then means only one thing -- a job from before this field existed.
     sandboxMode = resolveSandboxMode(opts);
-    result = await codexRun({
+    const runOnce = () => codexRun({
       ...opts,
       onThreadId: (id) => { threadId = id; },
       onWorkspaceProfile: (info) => { workspaceInfo = info; },
     });
+    // Sổ ghi model mà tài khoản đã từ chối (job tạo trước khi crew biết): đổi trước khi bắn.
+    if (opts.model && unavailableModels().has(opts.model)) {
+      const swap = await fallbackModel(opts, `${opts.model} đã bị tài khoản Codex từ chối trước đó`);
+      if (swap) Object.assign(opts, swap);
+    }
+    try {
+      result = await runOnce();
+    } catch (err) {
+      // Tài khoản từ chối model ngay lượt đầu (đo 01/12: chết sau 9 giây, chưa làm gì):
+      // ghi sổ cấm, chọn model kế tiếp của cùng bậc, bắn lại đúng một lần trong tiến
+      // trình này — dispatcher khỏi phải đọc lỗi rồi gõ lại `--model`.
+      if (!err.modelUnavailable || !opts.model) throw err;
+      markUnavailable(opts.model, err.modelUnavailable);
+      const swap = await fallbackModel(opts, `tài khoản Codex từ chối ${opts.model}`);
+      if (!swap) throw err;
+      for (const p of err.sidecars ?? []) {
+        try { if (existsSync(p)) renameSync(p, p.replace(/(\.codex-[\w-]+\.(?:jsonl|txt))$/, `.model-unavailable$1`)); } catch { /* lượt mới sẽ báo sidecar còn đó */ }
+      }
+      Object.assign(opts, swap);
+      result = await runOnce();
+    }
   } catch (err) {
     // The whole point of this adapter: a death nobody records reads as "pending"
     // forever, which is exactly what happened on 2026-08-24.

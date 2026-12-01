@@ -54,9 +54,11 @@ export function parseChainArgv(argv) {
       continue;
     }
     if (name === "evidence") throw new ChainUsage("--chain không nhận --evidence: evidence từng lát lấy từ sổ");
-    if (name === "workspace-cli" && argv[i + 1] === "on") {
-      throw new ChainUsage("--chain không chạy với --workspace-cli on: lát tự nối không được mang token Workspace");
-    }
+    // `--workspace-cli on` đi tiếp xuống từng lát (01/12/2026). Trước đây bị từ chối, và
+    // dispatcher bắn lại không `--chain` — đúng một lát 30m mang token, rồi tự resume tay
+    // cũng mang token: quyền như nhau, chỉ thêm một lần bị trả job. Mỗi lát vẫn mint token
+    // mới và đối chiếu tài khoản (`workspaceCliAccount`) như một job lẻ; lát nào handoff
+    // đòi thêm quyền thì chuỗi vẫn dừng (exit 3) như cũ.
     pass.push(a);
   }
   if (!own.manifest || !own.job) throw new ChainUsage("--chain cần --manifest và --job");

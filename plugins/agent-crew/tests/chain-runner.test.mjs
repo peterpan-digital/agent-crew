@@ -7,6 +7,7 @@
  *
  * Run: node plugins/agent-crew/tests/chain-runner.test.mjs
  */
+import { parseChainArgv } from "../scripts/lib/chain-runner.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -148,7 +149,8 @@ const fakeCalls = (s) => Number(readFileSync(join(s.fake, "count"), "utf8").trim
 // --- cờ bị từ chối ------------------------------------------------------------------------------
 {
   const s = setup("flags", [{ body: DONE }]);
-  t.check("--workspace-cli on bị từ chối", chain(s, ["--workspace-cli", "on"]).exit, 2);
+  const passed = parseChainArgv(["--chain", "--manifest", s.manifestPath, "--job", "1", "--prompt-file", "b.md", "--workspace-cli", "on"]).pass.join(" ");
+  t.check("--workspace-cli on đi tiếp xuống từng lát (không còn bị từ chối)", passed.includes("--workspace-cli on"), true);
   t.check("--evidence bị từ chối", chain(s, ["--evidence", "x.md"]).exit, 2);
   const noPrompt = spawnSync(process.execPath, [CREW, "run", "codex", "--manifest", s.manifestPath, "--job", "1", "--chain"], { cwd: s.ws, env: env(s), encoding: "utf8" });
   t.check("thiếu --prompt-file bị từ chối", noPrompt.status, 2);

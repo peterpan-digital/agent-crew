@@ -60,7 +60,7 @@ import {
 } from "./crew-guards.mjs";
 import { WORKER_ROLE_ENV } from "./lib/crew-role.mjs";
 import { loadCrewConfig } from "./lib/crew-config.mjs";
-import { SEATBELT, denialHint, planWriteSandbox, probeSeatbelt, sandboxDenials, seatbeltProfile } from "./lib/write-sandbox.mjs";
+import { SEATBELT, denialHint, planWriteSandbox, probeSeatbelt, sandboxDenials, sandboxToolEnv, seatbeltProfile } from "./lib/write-sandbox.mjs";
 
 const POLL_INTERVAL_MS = 5_000;
 const APP_MODELS = new Set(["flash_lite", "flash", "pro", "inherit"]);
@@ -155,9 +155,9 @@ function spawnAgy({ promptText, workspace, model, timeout, agyMode, resumeId, sa
         // path -- this one runs unsandboxed and with --dangerously-skip-permissions.
         // The worker role is set here, not by a `CREW_ROLE=worker` prefix the
         // dispatcher has to remember: a forgotten prefix let the worker dispatch.
-        // CREW_WRITE_SANDBOX: công cụ trong workspace biết đang ở trong seatbelt của
-        // crew, nên chạy Chrome `--no-sandbox` (Chrome không dựng seatbelt lồng được).
-        env: stripUnsafeEnv({ ...process.env, ...WORKER_ROLE_ENV, ...(sandboxProfile ? { CREW_WRITE_SANDBOX: "seatbelt" } : {}) }),
+        // CREW_WRITE_SANDBOX + CHROME_BIN → wrapper: Chrome trong seatbelt của crew chạy
+        // `--no-sandbox` (không dựng được seatbelt lồng), không sập bật hộp lỗi.
+        env: stripUnsafeEnv({ ...process.env, ...WORKER_ROLE_ENV, ...sandboxToolEnv(sandboxProfile ? "seatbelt" : null) }),
       });
     } catch (err) {
       resolveRun({ status: null, signal: null, stdout: "", stderr: "", error: err });

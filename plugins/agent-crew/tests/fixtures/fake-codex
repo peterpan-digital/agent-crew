@@ -33,6 +33,14 @@ if [ "$1" = "sandbox" ]; then
   exec "$@"
 fi
 EV="$FAKE_EVIDENCE"
+# FAKE_BAD_MODEL: tài khoản từ chối model này ngay lượt đầu (đo 01/12: 400 sau 9 giây).
+# FAKE_CALL_LOG: mỗi lần chạy thật ghi một dòng argv, để test đếm lượt bắn.
+[ -n "$FAKE_CALL_LOG" ] && printf '%s\n' "$*" >> "$FAKE_CALL_LOG"
+if [ -n "$FAKE_BAD_MODEL" ] && printf '%s' " $* " | grep -q -- " -m $FAKE_BAD_MODEL "; then
+  cat > /dev/null
+  printf '{"type":"error","message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"message\\":\\"The model is not supported when using Codex with a ChatGPT account.\\",\\"code\\":\\"model_not_found\\",\\"subreason\\":\\"model_not_in_accessible_catalog\\"}}"}\n'
+  exit 1
+fi
 case "$FAKE_MODE" in
   ok)
     printf '{"type":"turn.completed"}\n'

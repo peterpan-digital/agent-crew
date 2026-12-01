@@ -30,6 +30,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { unavailableModels } from "./codex-model-availability.mjs";
 
 export class TierError extends Error {}
 
@@ -95,8 +96,11 @@ export function codexConfigModel(home = homedir()) {
  * `codex debug models`. Không đọc được thì lỗi nói rõ đường tay.
  */
 export function liveCodexModels(home = homedir()) {
+  // Bỏ cả model tài khoản đã từ chối (lib/codex-model-availability.mjs): catalog vẫn
+  // liệt kê chúng, và `--tier` chọn bản số cao nhất nên sẽ chọn lại đúng model hỏng.
+  const denied = unavailableModels({ home });
   const parse = (text) => (JSON.parse(text).models ?? [])
-    .filter((m) => m?.slug && m.visibility !== "hide")
+    .filter((m) => m?.slug && m.visibility !== "hide" && !denied.has(m.slug))
     .map((m) => ({ slug: m.slug, efforts: (m.supported_reasoning_levels ?? []).map((l) => l?.effort ?? l).filter(Boolean) }));
   let models = [];
   try { models = parse(readFileSync(join(home, ".codex", "models_cache.json"), "utf8")); } catch { /* thử lệnh */ }
