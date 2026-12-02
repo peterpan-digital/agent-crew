@@ -327,7 +327,9 @@ Bước 4, nên không lệch được. Truyền tay thì cờ tay thắng; ch�
 Adapter tự đặt vai worker cho tiến trình con, không cần tiền tố env.
 
 **Job `--resume` (Anti hay Codex) → đọc `references/transport-va-resume.md` trước khi bắn.** Ngắn gọn: id lấy từ `conversationId` của job trước trong sổ; job resume
-là job mới (`add-job` mới, evidence mới); resume không truyền `--model`.
+là job mới (`add-job` mới, evidence mới); resume Anti không truyền `--model`. Resume Codex thì
+crew tự mang model/effort của thread theo (`codex exec resume` không giữ model, rơi về
+`config.toml`), nên `--model` đi cùng `--resume` được và không cần gõ tay.
 
 **Codex** — dùng `crew run codex`, **không** spawn subagent `codex:codex-rescue` (lý do ở
 `references/routing-table.md` mục Model). Codex chỉ có headless: `codex exec`, có

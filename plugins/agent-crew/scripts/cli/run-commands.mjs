@@ -226,10 +226,20 @@ export function expandRunArgs(argv, { cwd }) {
   if (flagValue(argv, "evidence") === undefined) out.push("--evidence", join(m.workspace, ...job.evidence.split("/")));
   if (flagValue(argv, "mode") === undefined && job.transport) out.push("--mode", job.transport);
   // Adapter không đối chiếu model với sổ, nên "phải khớp Bước 4" từng chỉ là chữ.
-  // Lấy từ sổ thì khớp theo cấu tạo. Job resume không nhận --model (guard chặn).
-  if (flagValue(argv, "resume") === undefined) {
-    if (flagValue(argv, "model") === undefined && job.model) out.push("--model", job.model);
-    if (flagValue(argv, "effort") === undefined && job.effort) out.push("--effort", job.effort);
+  // Lấy từ sổ thì khớp theo cấu tạo. Job resume của Anti không nhận --model (guard chặn).
+  // Job resume của Codex thì PHẢI nhận lại: `codex exec resume` không giữ model của
+  // thread mà rơi về config.toml (đo 24/11–01/12: sổ ghi sol/high, chạy thật astra/xhigh).
+  // Job resume chưa ghi model thì lấy của job cùng thread trong sổ.
+  const resumeId = flagValue(argv, "resume");
+  const codexResume = resumeId !== undefined && job.worker === "codex";
+  if (resumeId === undefined || codexResume) {
+    const origin = codexResume && !job.model
+      ? m.jobs.find((j) => j.worker === "codex" && j.conversationId === resumeId && j.model)
+      : null;
+    const model = job.model ?? origin?.model;
+    const effort = job.effort ?? origin?.effort;
+    if (flagValue(argv, "model") === undefined && model) out.push("--model", model);
+    if (flagValue(argv, "effort") === undefined && effort) out.push("--effort", effort);
   }
   return out;
 }

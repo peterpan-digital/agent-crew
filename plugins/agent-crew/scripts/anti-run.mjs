@@ -707,6 +707,9 @@ export async function antiRun(options, deps = {}) {
   if (writeSandbox && options.manifest && options.job) {
     try { updateJobSync(options.manifest, Number(options.job), { writeSandbox }); } catch { /* sổ chỉ là bookkeeping ở đây */ }
   }
+  if (writeSandbox?.createdDirs?.length) {
+    console.error(`anti-run: tạo sẵn thư mục được khai ghi mà chưa có (sandbox không cho worker tạo thư mục cha): ${writeSandbox.createdDirs.join(", ")}`);
+  }
   if (writeSandbox && !writeSandbox.kind && mode === "headless") {
     console.error(`anti-run: chạy không có sandbox ghi (${writeSandbox.reason}) — collect sẽ đoán phạm vi theo giờ như trước`);
   }

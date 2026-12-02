@@ -78,6 +78,10 @@ Bốn điều cần biết trước khi dùng:
   job. Luật này áp cho **cả 4 bề mặt**, kể cả những bề mặt runtime có nhận `--model` — một luật
   dễ nhớ hơn bốn, và đổi bậc model giữa chừng là lý do để mở phiên mới chứ không phải dùng lại
   phiên cũ. Lưu ý rule "`--model` (anti) là bắt buộc": nó **không** áp cho job resume.
+  **Ngoại lệ Codex (01/12/2026):** `codex exec resume` không giữ model của thread mà rơi về
+  `~/.codex/config.toml` (đo 30/11: thread gpt-6-sol resume thành gpt-6-astra/xhigh). Nên
+  adapter Codex nhận `--model` khi resume, và `crew run codex --resume` tự lấy model/effort của
+  job giữ thread đó trong sổ khi job mới không ghi model.
 - **Evidence path vẫn phải mới**, đúng rule "hai job không bao giờ nhận cùng evidence path" —
   resume là một **job mới** (seq mới, `crew add-job` mới) tiếp tục một **conversation cũ**, không phải
   sửa lại job cũ. Job cũ giữ nguyên verdict (`blocked` ở ca COST_GATE) làm bằng chứng cho quyết
@@ -116,7 +120,8 @@ lệch thì `resumeMismatch` + cổng `crew collect` bắt `--ack-runtime`.
 
 `crew run <w> --manifest M --job N --prompt-file P --chain` là resume tự động có rào: lát
 `CONTINUE` → lát kế `--resume <conversationId lát trước>`, cùng worker/role/transport/tier
-(resume không nhận `--model`, model ăn theo thread). Mỗi lát là một job thật trong sổ
+(Anti: resume không nhận `--model`, model ăn theo thread; Codex: crew truyền lại model/effort của
+job vì `codex exec resume` không giữ model). Mỗi lát là một job thật trong sổ
 (`chainOf: N`, `slice: k`, evidence riêng `worker-<w>-<seq>.md`, brief `brief-<w>-<seq>.md`
 do crew viết theo mẫu cố định — không chép chữ worker). Trạng thái chuỗi ghi trên job gốc:
 `chainStartedAt`, `chainSlices`, `chainElapsedMs`, `chainCheckpointAt`/`chainCheckpointSlice`,

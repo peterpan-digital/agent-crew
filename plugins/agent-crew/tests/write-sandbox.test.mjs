@@ -299,4 +299,22 @@ if (existsSync(SEATBELT)) {
   t.check("...dạng zsh: chữ không phải đường file (ps) không tính", sandboxDenials("zsh:1: operation not permitted: ps\nzsh:1: operation not permitted: out/a.txt").paths.join(","), "out/a.txt");
 }
 
+// --- thư mục khai ghi mà chưa có: tạo sẵn trước khi bắn (seatbelt không cho tạo thư mục cha) ----
+{
+  const { ws, manifestPath } = newRun([{ ev: "d-1.md", allow: ["reels-kit/public/kenney/", "src/one.js"] }]);
+  // Sổ đã từ chối ".." lúc add-job; ở đây giả một sổ lọt để kiểm rào của chính hàm tạo thư mục.
+  const raw = readManifest(manifestPath);
+  const m = { ...raw, jobs: raw.jobs.map((j) => ({ ...j, filesMayModify: [...j.filesMayModify, "../escape/"] })) };
+  const plan = planWriteSandbox({ manifest: m, seq: 1, workspace: ws, kind: "seatbelt", probe: () => ({ ok: true }) });
+  t.check("thư mục khai ghi chưa có → tạo cả cây", existsSync(join(ws, "reels-kit/public/kenney")), true);
+  t.check("...sổ ghi đường đã tạo", (plan.createdDirs ?? []).join(","), "reels-kit/public/kenney");
+  t.check("...khai một file thì không tạo gì", existsSync(join(ws, "src")), false);
+  t.check("...không tạo ra ngoài workspace", existsSync(join(ws, "..", "escape")), false);
+  const again = planWriteSandbox({ manifest: m, seq: 1, workspace: ws, kind: "seatbelt", probe: () => ({ ok: true }) });
+  t.check("...lần hai: đã có thì không ghi createdDirs", again.createdDirs, undefined);
+  const { ws: ws2, manifestPath: mp2 } = newRun([{ ev: "d-2.md", allow: ["out/new/"] }]);
+  planWriteSandbox({ manifest: readManifest(mp2), seq: 1, workspace: ws2, kind: "seatbelt", probe: () => ({ ok: false, reason: "x" }) });
+  t.check("...tự thử chặn không đạt (không khoá) thì không đụng đĩa", existsSync(join(ws2, "out")), false);
+}
+
 process.exit(t.finish() ? 0 : 1);

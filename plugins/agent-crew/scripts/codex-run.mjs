@@ -490,7 +490,9 @@ function prepareRun(options) {
   // Refusing here, before the log dir and before any spawn, keeps a flag that
   // cannot be honoured from looking like a resume that worked.
   const mode = options.mode ?? "headless";
-  const resumeId = resolveResume(options, { worker: "codex", mode, supportsResume: true });
+  // modelOnResume: `codex exec resume` falls back to config.toml's model unless
+  // -m is passed again (see resolveResume), so the recorded model must ride along.
+  const resumeId = resolveResume(options, { worker: "codex", mode, supportsResume: true, modelOnResume: true });
 
   assertEvidenceAbsent(evidenceAbs);
 
@@ -578,6 +580,9 @@ export async function codexRun(options) {
   // job đó có bị khoá vùng ghi không. Lượt bắn lại ghi đè lượt trước.
   if (writeSandbox && options.manifest && options.job) {
     try { updateJobSync(options.manifest, Number(options.job), { writeSandbox }); } catch { /* sổ chỉ là bookkeeping ở đây */ }
+  }
+  if (writeSandbox?.createdDirs?.length) {
+    console.error(`codex-run: tạo sẵn thư mục được khai ghi mà chưa có (sandbox không cho worker tạo thư mục cha): ${writeSandbox.createdDirs.join(", ")}`);
   }
   const profileArgs = writeSandbox?.kind === "codex-permissions" ? codexProfileArgs({ workspace, ...writeSandbox }) : null;
   // Seatbelt của crew bọc cả tiến trình Codex (kể cả lượt cứu handoff).

@@ -63,6 +63,15 @@ const THREAD = "01a04169-2763-79d1-9037-6dc85981fad1";
   t.check("...gợi ý chẻ nhỏ / hạ effort / đổi worker", /Job lớn/.test(big.message), true);
   t.check("job lớn vẫn bắn (không chặn)", big.level === "empty", false);
 
+  const at = (remaining, extra = {}) => ({ ...quota, groups: [{ ...quota.groups[0], buckets: [{ ...quota.groups[0].buckets[0], remaining }], ...extra }] });
+  const refused = quotaVerdict(at(0.05), { now, bigJob: true });
+  t.check("còn 5%, job lớn → từ chối (exit 5), không chỉ cảnh báo", refused.level, "empty");
+  t.check("...nói rõ ngưỡng và cách bắn vẫn được", /dưới 15%/.test(refused.message) && /--quota-check off/.test(refused.message), true);
+  t.check("còn 5%, job thường → chỉ cảnh báo", quotaVerdict(at(0.05), { now }).level, "low");
+  t.check("còn 14%, job lớn → từ chối", quotaVerdict(at(0.14), { now, bigJob: true }).level, "empty");
+  t.check("còn 5% nhưng có credits, job lớn → không chặn", quotaVerdict(at(0.05, { overflow: true }), { now, bigJob: true }).level, "low");
+  t.check("--effort max → job lớn", isBigJob(["--effort", "max"], { cwd: tmpWorkspace("bigmax-") }), true);
+
   const ws = tmpWorkspace("bigjob-");
   const runDir = join(ws, "tasks", "t", "reports", "crew-big");
   mkdirSync(runDir, { recursive: true });

@@ -30,7 +30,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allowedFor, guardLists } from "../crew-scope.mjs";
 import { layoutOf } from "./crew-layout.mjs";
@@ -284,7 +284,44 @@ export function planWriteSandbox({ manifest, seq, workspace, enabled = true, ski
   }
   const tried = probe();
   if (!tried.ok) return { kind: null, reason: `tự thử chặn không đạt: ${tried.reason}` };
-  return { kind, ...writeScopeFor(manifest, seq) };
+  const createdDirs = ensureDeclaredDirs(manifest, seq, workspace ?? manifest.workspace);
+  return { kind, ...writeScopeFor(manifest, seq), ...(createdDirs.length ? { createdDirs } : {}) };
+}
+
+/**
+ * Tạo trước các thư mục được khai ghi (`--allow` kết thúc bằng `/`) mà chưa tồn tại.
+ *
+ * Vì sao (đo 30/11, Digital Project, reels-3d-phase2 job 1 BLOCKED): seatbelt chỉ
+ * cho ghi BÊN TRONG `…/public/kenney/`, mà `public/` chưa có, nên worker không tạo
+ * được thư mục cha: `PermissionError … reels-kit/public`. Thư mục đã được khai là
+ * vùng ghi thì tạo nó không mở thêm quyền nào. Chỉ tạo mục kết thúc bằng `/` (khai
+ * một file thì không biết đó là thư mục) và chỉ trong workspace. → đường đã tạo,
+ * tương đối workspace, để adapter ghi vào sổ.
+ */
+export function ensureDeclaredDirs(manifest, seq, workspace) {
+  if (!workspace) return [];
+  const ws = realWorkspace(workspace);
+  const declared = [
+    ...(manifest.filesMayModify ?? []),
+    ...manifest.jobs.filter((j) => String(j.seq) === String(seq)).flatMap((j) => j.filesMayModify ?? []),
+  ].filter((p) => typeof p === "string" && p.endsWith("/") && !isAbsolute(p));
+  const created = [];
+  for (const rel of new Set(declared.map(bare))) {
+    const abs = resolve(ws, rel);
+    if (!under(abs, ws) || existsSync(abs) || !under(existingAncestor(abs), ws)) continue;
+    try {
+      mkdirSync(abs, { recursive: true });
+      created.push(rel);
+    } catch { /* không tạo được thì worker gặp lỗi như cũ, stderr in đường amend */ }
+  }
+  return created;
+}
+
+/** realpath của thư mục cha gần nhất đã tồn tại: chặn symlink trỏ ra ngoài workspace. */
+function existingAncestor(abs) {
+  let dir = abs;
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return realWorkspace(dir);
 }
 
 /** Dòng in ra stderr khi worker bị chặn ghi; `resumeHint` là lệnh tiếp đã dựng sẵn. */

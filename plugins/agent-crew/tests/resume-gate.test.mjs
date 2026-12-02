@@ -20,6 +20,8 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import { resolveResume, GuardError } from "../scripts/crew-guards.mjs";
 import { resolveLogDir } from "../scripts/codex-run.mjs";
+import { expandRunArgs } from "../scripts/cli/run-commands.mjs";
+import { addJob, createRun, updateJob } from "../scripts/crew-manifest.mjs";
 import { FIXTURE_BIN, MODULE_ROOT, makeChecker, tmpWorkspace, writeFile } from "./helpers.mjs";
 
 const t = makeChecker("resume-gate");
@@ -194,6 +196,36 @@ const throwsGuard = (fn) => {
   t.check("anti headless still accepts --agy-mode", a.exit, 0);
   const c = run(CODEX, { evidence: join(RUN_DIR_REL, "ok-idle.md"), extra: ["--idle", "5m"] });
   t.check("codex headless still accepts --idle", c.exit, 0);
+}
+
+{
+  // Codex is the exception: `codex exec resume` does NOT keep the thread's model,
+  // it falls back to config.toml (measured 30/11: a gpt-6-sol thread resumed on
+  // gpt-6-astra/xhigh). So the Codex adapter must be allowed to pass --model.
+  const err = throwsGuard(() => resolveResume(
+    { resume: "abc", model: "gpt-6-sol" },
+    { worker: "codex", mode: "headless", supportsResume: true, modelOnResume: true },
+  ));
+  t.check("codex --resume with --model is allowed", err, null);
+}
+
+{
+  // crew run codex --resume on a NEW job seq: the job may carry no model, so the
+  // model/effort of the job that owns that thread are carried over.
+  const ws2 = tmpWorkspace("resumeexpand-");
+  const runRel = join("tasks", "t", "reports", "crew-x");
+  const { manifestPath } = createRun({ runDir: join(ws2, runRel), runId: "crew-x", task: "t", workspace: ws2, depth: 0 });
+  addJob(manifestPath, { worker: "codex", role: "owner", title: "a", evidence: join(runRel, "a.md"), model: "gpt-6-sol", effort: "high" });
+  addJob(manifestPath, { worker: "codex", role: "owner", title: "b", evidence: join(runRel, "b.md") });
+  updateJob(manifestPath, 1, { conversationId: "th-1" });
+  const out = expandRunArgs(["--manifest", manifestPath, "--job", "2", "--resume", "th-1"], { cwd: ws2 });
+  const val = (f) => out[out.indexOf(f) + 1];
+  t.check("expandRunArgs: codex resume takes the thread owner's model", val("--model"), "gpt-6-sol");
+  t.check("...and its effort", val("--effort"), "high");
+  const own = expandRunArgs(["--manifest", manifestPath, "--job", "1", "--resume", "th-1"], { cwd: ws2 });
+  t.check("...a job with its own model keeps it", own[own.indexOf("--model") + 1], "gpt-6-sol");
+  const typed = expandRunArgs(["--manifest", manifestPath, "--job", "2", "--resume", "th-1", "--model", "gpt-6-terra"], { cwd: ws2 });
+  t.check("...a --model typed on the command wins", typed.filter((x) => x === "--model").length === 1 && typed[typed.indexOf("--model") + 1], "gpt-6-terra");
 }
 
 process.exit(t.finish() ? 0 : 1);

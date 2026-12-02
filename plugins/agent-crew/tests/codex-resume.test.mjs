@@ -118,6 +118,16 @@ const plain = argvOf(plainEv);
 }
 
 {
+  // A resumed Codex turn falls back to config.toml's model unless -m is given,
+  // so the adapter must accept --model with --resume and put -m after the subcommand.
+  const evidence = join(RUN_DIR_REL, "argv-resume-model.md");
+  run({ evidence, extra: ["--resume", "01a0-thread", "--model", "gpt-6-sol"] });
+  const tokens = argvOf(evidence).split(" ");
+  t.check("--resume with --model is accepted and -m reaches the resumed turn",
+    tokens.indexOf("-m") > tokens.indexOf("resume") && tokens[tokens.indexOf("-m") + 1] === "gpt-6-sol", true);
+}
+
+{
   // The non-resume argv must be byte-identical: a reviewer has already caught
   // this adapter reordering argv once. Asserted against the literal shape so a
   // reordering cannot hide behind a same-length diff.

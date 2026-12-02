@@ -35,7 +35,7 @@ export function takeQuotaFlag(argv) {
 
 /**
  * Model mà job sẽ chạy: `--model` trên lệnh (sau khi expandRunArgs đã lấy từ sổ),
- * không có thì model ghi trong sổ — job `--resume` không mang `--model`.
+ * không có thì model ghi trong sổ (job Anti `--resume` không mang `--model`).
  */
 export function runModel(argv, { cwd }) {
   const model = flagValue(argv, "model");
@@ -50,7 +50,7 @@ export function runModel(argv, { cwd }) {
   }
 }
 
-/** Job lớn: chuỗi lát (cờ --chain, hoặc sổ ghi job đang chạy chuỗi), hoặc effort high/xhigh. */
+/** Job lớn: chuỗi lát (cờ --chain, hoặc sổ ghi job đang chạy chuỗi), hoặc effort high/xhigh/max/ultra. */
 export function isBigJob(argv, { cwd }) {
   if (argv.includes("--chain")) return true;
   // Lát của --chain tới đây không mang cờ --chain; sổ ghi `chainStartedAt` cho job đó.
@@ -61,7 +61,7 @@ export function isBigJob(argv, { cwd }) {
     if (mp && seq) job = readManifest(resolve(cwd, mp)).jobs.find((j) => String(j.seq) === String(seq)) ?? null;
   } catch { /* không đọc được sổ: coi như job thường */ }
   if (job?.chainStartedAt) return true;
-  return /^(high|xhigh)$/.test(String(flagValue(argv, "effort") ?? job?.effort ?? ""));
+  return /^(high|xhigh|max|ultra)$/.test(String(flagValue(argv, "effort") ?? job?.effort ?? ""));
 }
 
 /**
