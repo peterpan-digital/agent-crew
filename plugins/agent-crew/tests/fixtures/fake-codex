@@ -5,7 +5,8 @@
 # can be produced deliberately.
 #
 # FAKE_MODE picks the shape. FAKE_EVIDENCE is where the "worker" writes.
-[ "$1" = "--version" ] && { echo "fake-codex 0.0.1"; exit 0; }
+# FAKE_VERSION_FAIL: Codex không khởi động được (vd. dưới seatbelt) — crew phải rơi về đường khác.
+[ "$1" = "--version" ] && { [ -n "$FAKE_VERSION_FAIL" ] && { echo "codex: cannot start" >&2; exit 1; }; echo "fake-codex 0.0.1"; exit 0; }
 # `codex debug models`: catalog lấy từ FAKE_CODEX_MODELS (JSON), không khai thì lỗi như
 # máy chưa đăng nhập — để test thấy được đường "không đọc được catalog".
 [ "$1" = "debug" ] && [ "$2" = "models" ] && { [ -n "$FAKE_CODEX_MODELS" ] && { printf '%s\n' "$FAKE_CODEX_MODELS"; exit 0; }; echo "not logged in" >&2; exit 1; }
@@ -32,6 +33,14 @@ if [ "$1" = "sandbox" ]; then
   exec "$@"
 fi
 EV="$FAKE_EVIDENCE"
+# FAKE_BAD_MODEL: tài khoản từ chối model này ngay lượt đầu (đo 01/12: 400 sau 9 giây).
+# FAKE_CALL_LOG: mỗi lần chạy thật ghi một dòng argv, để test đếm lượt bắn.
+[ -n "$FAKE_CALL_LOG" ] && printf '%s\n' "$*" >> "$FAKE_CALL_LOG"
+if [ -n "$FAKE_BAD_MODEL" ] && printf '%s' " $* " | grep -q -- " -m $FAKE_BAD_MODEL "; then
+  cat > /dev/null
+  printf '{"type":"error","message":"{\\"type\\":\\"error\\",\\"status\\":400,\\"error\\":{\\"message\\":\\"The model is not supported when using Codex with a ChatGPT account.\\",\\"code\\":\\"model_not_found\\",\\"subreason\\":\\"model_not_in_accessible_catalog\\"}}"}\n'
+  exit 1
+fi
 case "$FAKE_MODE" in
   ok)
     printf '{"type":"turn.completed"}\n'
@@ -93,6 +102,14 @@ case "$FAKE_MODE" in
     printf '{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"node_repl","tool":"js","status":"completed"}}\n'
     printf '{"type":"turn.completed"}\n'
     printf 'ok\n\nStatus: DONE\nSummary: ok\n' > "$EV"
+    exit 0 ;;
+  write_outside) # ghi trong vùng, ngoài vùng và vào $HOME; evidence báo CREW_WRITE_SANDBOX (không giá trị bí mật)
+    cat > /dev/null
+    printf '{"type":"turn.completed"}\n'
+    echo in > "$FAKE_INSIDE"
+    echo out > "$FAKE_OUTSIDE" 2>/dev/null
+    [ -n "$FAKE_HOME_FILE" ] && { echo home > "$FAKE_HOME_FILE"; } 2>/dev/null
+    printf 'CREW_WRITE_SANDBOX=%s\n\nStatus: DONE\nSummary: wrote\nConcerns/Blockers: none\n' "${CREW_WRITE_SANDBOX:-}" > "$EV"
     exit 0 ;;
   argvdump)     # reports the argv the adapter actually built, so a flag can be
                 # asserted where it lands rather than where it was typed

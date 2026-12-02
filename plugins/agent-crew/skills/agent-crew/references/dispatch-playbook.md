@@ -158,8 +158,10 @@ gợi ý: đọc yêu cầu thật rồi quyết, và ghi dòng `Định tuyến
 **Tách việc, đừng chọn một tuyến cho cả việc** (10/11). Đo 08–09/11 ở một repo làm ảnh
 listing: việc nào cũng có một mảng cần nhìn ảnh, nên Claude ghi "tự làm" cho cả việc rồi làm
 luôn phần cơ học — 22/23 lượt ≥10 tool call không giao gì, có lượt 160 tool call. Hỏi từng
-phần: sửa kit/script dựng ảnh, xử lý hàng loạt, chạy cổng kiểm → Codex; chọn ý, duyệt ảnh,
-render cần Chrome → Claude, song song với job. Lý do kiểu "Codex lần trước timeout" không
+phần: sửa kit/script dựng ảnh, xử lý hàng loạt, chạy cổng kiểm, render bằng Chrome headless →
+Codex (từ 01/12 crew bọc Codex bằng seatbelt riêng nên Chrome chạy được, miễn công cụ thêm
+`--no-sandbox` khi có `CREW_WRITE_SANDBOX`); chọn ý, duyệt ảnh, việc cần Chrome thật đã đăng nhập →
+Claude, song song với job. Lý do kiểu "Codex lần trước timeout" không
 phải lý do: lỗi transport thì báo owner, bối cảnh dài thì để vào file trong thư mục run.
 
 Hook PostToolUse đếm lượt gọi tool của lượt đang chạy; tự làm tới 40 tool call hoặc 3 file

@@ -1,0 +1,46 @@
+#!/bin/sh
+# Chrome cho worker chạy trong sandbox ghi của crew. Crew đặt CHROME_BIN trỏ vào đây
+# (và CREW_REAL_CHROME_BIN là Chrome thật) cho mọi job có khoá ghi.
+#
+# Vì sao (đo 01/12/2026): trong seatbelt, Chrome không dựng được sandbox riêng của nó
+# và chết ngay (exit 133/134). Mỗi lần chết macOS bật một hộp "Google Chrome đã đóng
+# bất ngờ"; worker thử lại nhiều lần nên có lúc 14 hộp trong một phút. Ở đây:
+#   - seatbelt của crew (CREW_WRITE_SANDBOX=seatbelt): chạy Chrome với --no-sandbox —
+#     seatbelt của crew đã là ranh giới, chạy được;
+#   - permission profile của Codex (codex-permissions): Chrome chết kể cả với
+#     --no-sandbox, nên từ chối luôn, không mở Chrome, không bật hộp nào;
+#   - không có --user-data-dir ghi được: Chrome sẽ ghi vào profile thật trong $HOME
+#     (bị chặn, hoặc tệ hơn là đụng Chrome của owner) — từ chối.
+# Từ chối thì exit 70 và nói rõ cách sửa; công cụ gọi sẽ báo lỗi thay vì sập Chrome.
+real="${CREW_REAL_CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+
+case " $* " in
+  *" --version "*) exec "$real" "$@" ;;
+esac
+
+if [ "${CREW_WRITE_SANDBOX:-}" = "codex-permissions" ]; then
+  echo "crew: Chrome không chạy được trong permission profile của Codex (job này rơi về đường cũ vì tự thử seatbelt hỏng — xem writeSandbox.seatbeltSkipped trong sổ). Bước cần Chrome: để phiên Claude chạy, hoặc sửa seatbelt rồi bắn lại." >&2
+  exit 70
+fi
+
+profile=""
+want_dir=0
+for a in "$@"; do
+  if [ "$want_dir" = 1 ]; then profile="$a"; want_dir=0; continue; fi
+  case "$a" in
+    --user-data-dir=*) profile="${a#--user-data-dir=}" ;;
+    --user-data-dir) want_dir=1 ;;
+  esac
+done
+if [ -z "$profile" ]; then
+  echo "crew: Chrome trong sandbox của crew cần --user-data-dir trỏ vào thư mục tạm hoặc thư mục của run (profile thật trong \$HOME bị khoá)." >&2
+  exit 70
+fi
+mkdir -p "$profile" 2>/dev/null
+if ! ( : > "$profile/.crew-write-probe" ) 2>/dev/null; then
+  echo "crew: không ghi được profile Chrome '$profile' trong sandbox của crew — dùng thư mục tạm (mktemp -d) hoặc thư mục của run." >&2
+  exit 70
+fi
+rm -f "$profile/.crew-write-probe"
+
+exec "$real" --no-sandbox "$@"

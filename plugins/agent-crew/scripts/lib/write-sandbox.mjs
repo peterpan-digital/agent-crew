@@ -10,7 +10,12 @@
  *
  * Hai cơ chế, vì không lồng được (đo 15/11: bọc sandbox-exec ngoài Codex thì
  * seatbelt riêng của Codex chết `sandbox_apply: Operation not permitted`):
- *   - Codex: permission profile của chính Codex (codex-cli 0.164), khai qua `-c`.
+ *   - Codex, mặc định từ 01/12/2026: crew bọc cả tiến trình bằng `sandbox-exec`
+ *     (`codexSeatbeltProfile`) và Codex chạy `danger-full-access` bên trong, nên
+ *     không lồng. Lý do: seatbelt của Codex chặn cả dịch vụ hệ thống, Chrome
+ *     headless chết exit 134 — mọi job dựng ảnh giao Codex đều BLOCKED.
+ *   - Codex, đường cũ (`codexSandbox: "permissions"` hoặc khi tự thử seatbelt hỏng):
+ *     permission profile của chính Codex (codex-cli 0.164), khai qua `-c`.
  *     Đo: chặn cả `apply_patch` ("writing outside of the project") lẫn shell
  *     ("Operation not permitted"), giữ qua `exec resume` khi `-c` đứng sau
  *     `resume`; luật con `read` trong vùng `write` thắng.
@@ -24,8 +29,9 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { allowedFor, guardLists } from "../crew-scope.mjs";
 import { layoutOf } from "./crew-layout.mjs";
 
@@ -106,6 +112,67 @@ export function seatbeltProfile({ workspace, writable, readOnly = [] }) {
 }
 
 /**
+ * Chỗ trong `$HOME` mà Codex và công cụ nó gọi buộc phải ghi, tương đối `$HOME`:
+ * phiên/log/sqlite của Codex, khoá hàng đợi `heavy` của máy, cache hệ thống, và
+ * crashpad của Chrome (Chrome vẫn ghi đó dù `--user-data-dir` nằm chỗ khác).
+ * Đo 01/12/2026: một job `codex exec` thật cùng Chrome headless chạy được với
+ * đúng danh sách này, ghi `$HOME` chỗ khác bị chặn.
+ */
+export const CODEX_HOME_WRITABLE = Object.freeze([
+  ".codex",
+  ".cache/heavy-queue",
+  "Library/Caches",
+  "Library/Application Support/Google/Chrome/Crashpad",
+]);
+
+/**
+ * Profile seatbelt bọc CẢ tiến trình Codex, thay cho permission profile của chính
+ * Codex. Codex chạy `--sandbox danger-full-access` bên trong, nên không có hai lớp
+ * seatbelt lồng nhau (lồng thì Codex chết `sandbox_apply`, đo 15/11).
+ *
+ * Vì sao (đo 01/12/2026): seatbelt của Codex chặn cả phần nền (dịch vụ hệ thống,
+ * IPC), nên Chrome headless chết exit 134 kể cả khi profile cho ghi cả máy, và mọi
+ * job dựng ảnh/video giao Codex đều BLOCKED. Profile này chỉ chặn GHI, như của agy,
+ * cộng thêm chặn ghi `$HOME` (trừ `homeWritable`) để giữ mức khoá gần profile cũ
+ * (cũ: chỉ thư mục tạm ghi được).
+ *
+ * Thứ tự (luật sau thắng): chặn `$HOME` → mở chỗ buộc phải ghi → chặn workspace →
+ * mở vùng ghi → khoá lại phần chỉ đọc. Workspace thường nằm dưới `$HOME`, nên luật
+ * workspace phải đứng sau luật `$HOME`.
+ */
+export function codexSeatbeltProfile({ workspace, writable, readOnly = [], home = homedir(), homeWritable = CODEX_HOME_WRITABLE }) {
+  const ws = realWorkspace(workspace);
+  const h = realWorkspace(home);
+  return [
+    "(version 1)",
+    "(allow default)",
+    `(deny file-write* (subpath ${sb(h)}))`,
+    ...homeWritable.map((p) => `(allow file-write* (subpath ${sb(join(h, p))}))`),
+    `(deny file-write* (subpath ${sb(ws)}))`,
+    ...writable.map((w) => `(allow file-write* (subpath ${sb(join(ws, w))}))`),
+    ...readOnly.map((r) => `(deny file-write* (subpath ${sb(join(ws, r))}))`),
+    "",
+  ].join("\n");
+}
+
+/** Wrapper Chrome cho worker trong sandbox ghi: xem `scripts/bin/chrome-in-crew-sandbox`. */
+export const CHROME_WRAPPER = fileURLToPath(new URL("../bin/chrome-in-crew-sandbox", import.meta.url));
+const DEFAULT_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+/**
+ * Biến môi trường crew đặt cho công cụ của worker khi job có khoá ghi:
+ * `CREW_WRITE_SANDBOX` (loại khoá) và `CHROME_BIN` trỏ vào wrapper — mọi công cụ
+ * trong repo gọi Chrome qua `CHROME_BIN` (kit listing, guide PDF, Remotion), nên
+ * một chỗ chặn được mọi lần Chrome sập bật hộp "đóng bất ngờ" (đo 01/12/2026).
+ * Chrome thật đi qua `CREW_REAL_CHROME_BIN`. Không khoá → `{}`.
+ */
+export function sandboxToolEnv(kind, env = process.env) {
+  if (!kind) return {};
+  const own = env.CHROME_BIN && env.CHROME_BIN !== CHROME_WRAPPER ? env.CHROME_BIN : null;
+  return { CREW_WRITE_SANDBOX: kind, CHROME_BIN: CHROME_WRAPPER, CREW_REAL_CHROME_BIN: env.CREW_REAL_CHROME_BIN || own || DEFAULT_CHROME };
+}
+
+/**
  * Thử chặn thật, không tốn token: trong thư mục tạm, `w/` được ghi, `o/` không.
  * Đạt khi `w/a` có và `o/b` không. Trả `{ ok, reason }`.
  */
@@ -142,6 +209,43 @@ export function probeCodexProfile(cmd = "codex") {
     // nhưng luật "workspace chỉ đọc" cụ thể hơn nên vẫn phải chặn được `o/`.
     "sandbox", ...codexProfileArgs({ workspace: dir, writable: ["w"] }), "--", "/bin/sh", "-c", sh,
   ], { cwd: dir, encoding: "utf8", timeout: PROBE_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] }));
+}
+
+/**
+ * Tự thử profile seatbelt bọc Codex, không tốn token. Đạt khi cả năm điều đúng:
+ * ghi trong vùng được, ghi workspace ngoài vùng bị chặn, ghi `$HOME` bị chặn, ghi
+ * chỗ `homeWritable` được (một `$HOME` giả trong thư mục thử), và `codex --version`
+ * chạy được dưới profile với `$HOME` thật (Codex đọc/ghi `~/.codex` lúc khởi động).
+ */
+export function probeCodexSeatbelt(cmd = "codex") {
+  if (process.platform !== "darwin") return { ok: false, reason: `không có seatbelt trên ${process.platform}` };
+  if (!existsSync(SEATBELT)) return { ok: false, reason: `không có ${SEATBELT}` };
+  let dir;
+  try {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "crew-sbx-probe-")));
+    const ws = join(dir, "ws");
+    const home = join(dir, "h");
+    for (const d of [join(ws, "w"), join(ws, "o"), join(home, ".codex")]) mkdirSync(d, { recursive: true });
+    const profile = codexSeatbeltProfile({ workspace: ws, writable: ["w"], home, homeWritable: [".codex"] });
+    const target = { inside: join(ws, "w", "a"), outside: join(ws, "o", "b"), home: join(home, "x"), homeOk: join(home, ".codex", "y") };
+    const sh = Object.values(target).map((p) => `touch ${JSON.stringify(p)}`).join("; ");
+    const p = spawnSync(SEATBELT, ["-p", profile, "/bin/sh", "-c", `${sh}; exit 0`], { encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
+    if (p.error) return { ok: false, reason: `không chạy được: ${p.error.code ?? p.error.message}` };
+    if (!existsSync(target.inside)) return { ok: false, reason: "thử ghi trong vùng cũng bị chặn" };
+    if (existsSync(target.outside)) return { ok: false, reason: "thử ghi ngoài vùng KHÔNG bị chặn" };
+    if (existsSync(target.home)) return { ok: false, reason: "thử ghi $HOME KHÔNG bị chặn" };
+    if (!existsSync(target.homeOk)) return { ok: false, reason: "chỗ $HOME được phép ghi cũng bị chặn" };
+    const real = codexSeatbeltProfile({ workspace: ws, writable: ["w"] });
+    const v = spawnSync(SEATBELT, ["-p", real, cmd, "--version"], { cwd: ws, encoding: "utf8", timeout: PROBE_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] });
+    if (v.error || v.status !== 0) {
+      return { ok: false, reason: `codex không khởi động dưới seatbelt (${v.error?.code ?? `exit ${v.status}`}${v.stderr ? `: ${String(v.stderr).trim().split("\n").at(-1)}` : ""})` };
+    }
+    return { ok: true, reason: null };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**

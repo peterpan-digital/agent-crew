@@ -283,6 +283,23 @@ Job cần chạy test của chính crew (bị `CREW_ROLE=worker` chặn) → bri
 
 ## Bước 6 — Bắn job
 
+### Checklist trước khi bắn
+
+Đo 24/11–01/12/2026: phần lớn job bị trả ngay lúc bắn là do thiếu một dòng dưới đây,
+không phải do worker. Soát đủ 9 dòng rồi mới bắn.
+
+| # | Kiểm | Sai thì |
+| --- | --- | --- |
+| 1 | Job đã có trong sổ (`add-job`), chọn model bằng `--tier`, không gõ `--model` theo trí nhớ | Model cũ hoặc model tài khoản không có thì job chết lượt đầu. Job có `--tier` mà Codex từ chối model (`model_not_in_accessible_catalog`) thì crew tự đổi sang model kế tiếp của bậc, bắn lại đúng một lần và ghi note. Model bị từ chối vào sổ cấm `~/.config/agent-crew/codex-unavailable-models.json` 14 ngày. Job `--model` tay thì không tự đổi |
+| 2 | `--allow` khai **đủ** mọi thư mục job ghi ngoài run, và thư mục đó đã có (`mkdir -p` trước) | Sandbox ghi chặn chỗ chưa khai, worker trả `BLOCKED` |
+| 3 | `crew quota --worker codex\|anti` trước job lớn | Cạn thì adapter exit 5, không bắn. Còn dưới ~30% mà giao job dài thì job chết giữa chừng |
+| 4 | Brief ≤ 2 KB, ghi rõ *làm gì, file nào, xong khi lệnh nào PASS, không đụng gì*. Bối cảnh dài để thành file trong thư mục run, brief trỏ tới | Trên 8 KB adapter từ chối; brief thiếu "xong khi" thì collect không phán được |
+| 5 | `--timeout` dạng `90s`, `15m`, `1h30m`, trần **30m**. Việc dài hơn: `--chain --timeout 30m --budget 2h` | `40ms`, `40`, `2hours` bị từ chối (lỗi có gợi ý dạng đúng); trên 30m bị từ chối kèm dòng `--chain` để chép |
+| 6 | `--chain` kèm `--manifest`, `--job`, `--prompt-file`; không `--evidence`. Dùng được cùng `--workspace-cli on` | Thiếu cờ thì chuỗi từ chối |
+| 7 | Job đụng Sheet/Drive/Docs/Gmail: `--workspace-cli on` | Thiếu là `401` → `BLOCKED` |
+| 8 | Chrome: headless Chrome (render ảnh, PDF, đo chữ) **giao được** trong crew; crew trỏ `CHROME_BIN` vào wrapper tự thêm `--no-sandbox`, script phải truyền `--user-data-dir` thư mục tạm. Chrome **đăng nhập thật** (Etsy, giao diện Sheets, cổng CDP của owner) giữ ở Claude | Wrapper từ chối (exit 70, có lời nhắn) thay vì để Chrome sập. **Không** giao việc Chrome cho Codex *ngoài* crew (`codex:rescue`, `codex exec` trần): sandbox riêng của Codex làm Chrome sập, mỗi lần bật một hộp "Google Chrome đã đóng bất ngờ" |
+| 9 | Không bắn hai job Codex effort `high` trở lên song song; giãn mỗi lệnh ≥ 5 giây; chạy nền (`run_in_background`) | Quota 5h cạn giữa hai job; bắn dồn thì đua slot |
+
 Tối đa `MAX_PARALLEL` job cùng lúc — code ép, adapter thứ 4 bị từ chối ngay trước khi spawn.
 Slot của job quá hạn được nhả sau `timeoutMs` + 10 phút, nên adapter chết không khoá run.
 
@@ -330,7 +347,11 @@ liệu thật. **Job cần một trong hai cờ, ra `401`, hoặc gate đỏ `KH
 đọc `references/quyen-han-worker.md`.**
 
 **Sandbox ghi (tự bật, không cần cờ).** Job có sổ thì worker chỉ ghi được thư mục của run, các
-đường `--allow` và thư mục tạm — Codex qua permission profile, agy headless qua `sandbox-exec`.
+đường `--allow` và thư mục tạm — Codex và agy headless đều nằm trong `sandbox-exec` của crew (Codex
+tắt seatbelt riêng, nên Chrome headless chạy được; Codex còn bị chặn ghi `$HOME` trừ `~/.codex`,
+cache và khoá `heavy`). Crew đặt `CREW_WRITE_SANDBOX` cho worker: công cụ gọi Chrome phải thêm
+`--no-sandbox` khi thấy biến này. `codexSandbox: "permissions"` trong `crew.config.json` ép Codex về
+permission profile cũ (Chrome chết exit 134).
 Worker bị chặn thì stderr in `crew amend "$MP" --job N --allow <thư mục> --note "..."` rồi bắn lại
 kèm `--resume <thread>`; khai thêm chỉ khi việc thật sự cần chỗ đó. Stderr báo "chạy không có
 sandbox ghi" (tự thử không đạt, `danger-full-access`, `writeSandbox: false`) thì job
@@ -378,7 +399,8 @@ lát có đổi file, handoff không nhắc dispatch/quyền/control plane) thì
 `--resume` cùng thread. Dừng: lát cuối không còn `continue` (exit theo nó), kiểm không đạt,
 thread bị tách, hết budget (mặc định 4h, trần 8h) hoặc hết lát (mặc định/trần 8) → exit 3,
 lý do ở `chainStoppedFor` của job gốc; mỗi 2 lát → exit 4. Budget và số lát đếm trong sổ,
-gọi lại không mở đồng hồ mới. Không chạy với `--workspace-cli on`; phạm vi ghi không tự nới
+gọi lại không mở đồng hồ mới. Chạy được với `--workspace-cli on` (mỗi lát mint token mới,
+đối chiếu tài khoản như job lẻ); phạm vi ghi không tự nới
 — cần thì `crew amend --allow` lên job gốc giữa 2 lát. Monitor: `crew paths` in dòng `chain`
 (sidecar mỗi lát một dòng `crew.chain`).
 

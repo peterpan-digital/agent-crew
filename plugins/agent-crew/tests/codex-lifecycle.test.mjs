@@ -13,7 +13,8 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, renameSync, mkdirSync } from "node:fs";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { createRun, addJob, claimRunSlot, readManifest } from "../scripts/crew-manifest.mjs";
@@ -206,7 +207,9 @@ t.check("...and the message prints real CLI spellings", typo.stderr.includes("--
     // reused name is refused as an earlier run's sidecar before anything runs.
     const ev = join(RUN_DIR_REL, `rescue-${name}`, `rescue-${name}.md`);
     addJob(mp, { worker: "codex", role: "owner", title: name, evidence: ev });
-    const mark = join(ws, `rescue-${name}.mark`);
+    // Ngoài workspace: file đếm lượt của test, không phải thứ worker ghi, nên không
+    // được nằm chỗ seatbelt của crew chặn.
+    const mark = join(tmpdir(), `crew-rescue-${process.pid}-${name}.mark`);
     const r = run({ mode, evidence: ev, timeoutSec, extra: ["--idle-timeout", idle, "--manifest", mp, "--job", "1"], env: { FAKE_RESCUE_MARK: mark } });
     const calls = existsSync(mark) ? readFileSync(mark, "utf8").trim().split("\n").filter(Boolean) : [];
     const evAbs = join(ws, ev);
@@ -358,12 +361,18 @@ t.check("...and the message prints real CLI spellings", typo.stderr.includes("--
   const ev = join(RUN_DIR_REL, "cred-case", "w1.md");
   addJob(mp, { worker: "codex", role: "assist", title: "tamper", evidence: ev });
 
+  // Seatbelt của crew (mặc định) chặn worker xoá file ngoài vùng ghi; vân tay kho
+  // credential là lớp thứ hai cho job chạy không khoá. Ép đường đó trong ca này.
+  const cfgPath = join(ws, "crew.config.json");
+  const cfgBefore = readFileSync(cfgPath, "utf8");
+  writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(cfgBefore), codexSandbox: "permissions" }));
   const r = run({
     mode: "tamper",
     evidence: ev,
     extra: ["--manifest", mp, "--job", "1"],
     env: { GOOGLE_WORKSPACE_CLI_CONFIG_DIR: storeDir },
   });
+  writeFileSync(cfgPath, cfgBefore);
   const j = readManifest(mp).jobs[0];
   t.check("the worker's own job still reads done", r.exit, 0);
   t.check("the adapter recorded the tampering", j.credentialTamper?.[0]?.file, "credentials.enc");
