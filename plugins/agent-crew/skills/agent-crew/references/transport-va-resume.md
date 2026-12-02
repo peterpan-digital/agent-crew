@@ -1,8 +1,14 @@
 # Transport `app` và resume
 
-Đọc khi: job Anti `app`, job `--resume`, cần lệnh Monitor cho job dài, hoặc job app vừa
-báo fail ngay sau dispatch. Codex chỉ chạy headless từ 2.0.4; luật và số đo cũ của Codex
-app gom ở mục cuối *Lịch sử: Codex app*. Lõi `SKILL.md` Bước 3 và Bước 6 có bản tóm tắt;
+> **Từ 01/12/2026 transport `app` tắt cho cả Anti** (Codex đã tắt từ 2.0.4): `crew add-job`
+> và `crew run anti` từ chối `--transport app` / `--mode app`; `crew anti-env`, `crew anti-status`
+> tắt theo. Lý do: điều khoản Antigravity mục 6 chỉ cho chạy `agy` nguyên bản qua giao diện được
+> hỗ trợ (headless, ACP); đường app đọc `csrf_token` của app và lái app qua `agentapi`. Mọi mục về
+> Anti app dưới đây là lịch sử, giữ để đọc run cũ. Còn dùng: *Resume cho Anti headless*, *Resume
+> cho Codex*, `--chain`, *Heartbeat cho job dài*, luật giãn 5 giây.
+
+Đọc khi: job `--resume`, cần lệnh Monitor cho job dài, hoặc cần đọc một run cũ có job app.
+Luật và số đo cũ của Codex app gom ở mục cuối *Lịch sử: Codex app*. Lõi `SKILL.md` Bước 3 và Bước 6 có bản tóm tắt;
 file này là luật đầy đủ. Nhật ký đo nằm ở `docs/transport-measurements.md` của plugin.
 
 ## Vì sao `app` là ngoại lệ

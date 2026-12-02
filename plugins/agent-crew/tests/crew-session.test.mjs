@@ -9,7 +9,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { addJob, claimRunSlot, createRun, readManifest, updateJob, updateManifest, MAX_JOBS } from "../scripts/crew-manifest.mjs";
 import { latestConversation, runFor, todayStamp } from "../scripts/crew-session.mjs";
-import { FIXTURE_BIN, MODULE_ROOT, makeChecker, tmpWorkspace, writeFile } from "./helpers.mjs";
+import { FIXTURE_BIN, MODULE_ROOT, makeChecker, seedLegacyJob, tmpWorkspace, writeFile } from "./helpers.mjs";
 
 const t = makeChecker("crew-session");
 const CLI = join(MODULE_ROOT, "scripts", "crew-session.mjs");
@@ -26,7 +26,9 @@ function run(task, runId, jobs = []) {
   mkdirSync(runDir, { recursive: true });
   const { manifestPath } = createRun({ runDir, runId, task: "t", workspace: join(task, "..", ".."), depth: 0 });
   for (const j of jobs) {
-    const { seq } = addJob(manifestPath, { worker: j.worker ?? "antigravity", role: "owner", title: j.title ?? "j", ...(j.add ?? {}), evidence: join("tasks", "t", "reports", `crew-${runId}`, `w${Math.random().toString(36).slice(2)}.md`) });
+    // Job app chỉ còn trong run cũ (Anti tắt app từ 01/12/2026): ghi theo dạng legacy.
+    const add = j.add?.transport === "app" ? seedLegacyJob : addJob;
+    const { seq } = add(manifestPath, { worker: j.worker ?? "antigravity", role: "owner", title: j.title ?? "j", ...(j.add ?? {}), evidence: join("tasks", "t", "reports", `crew-${runId}`, `w${Math.random().toString(36).slice(2)}.md`) });
     if (j.patch) updateJob(manifestPath, seq, j.patch);
   }
   return manifestPath;

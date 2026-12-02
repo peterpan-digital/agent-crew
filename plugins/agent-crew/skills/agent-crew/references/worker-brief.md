@@ -108,9 +108,8 @@ dòng "báo Claude = ghi evidence", và 2 mục evidence khi có:
 (mọi thứ đã ghi mà brief gốc không giao, kể cả Sheet/CMS kèm URL/ID); mục trống ghi đúng "Không có".
 Job `--timeout` ≥ 10m còn được nối **dòng hạn mềm** (giờ máy HH:MM, cách dừng, 4 mục
 `## Handoff`, `Status: CONTINUE`) — **đừng** tự viết giờ hay luật dừng vào brief, hai bản
-lệch nhau thì worker chọn bừa. Job `--chat on` thay
-dòng `Status` và dòng "báo Claude" bằng biến thể chat: chỉ ghi evidence khi owner bảo, gồm 4 mục `## Tóm tắt trao
-đổi`, `## Thay đổi từ owner`, `## Ghi ngoài brief`, `## Việc còn mở`.
+lệch nhau thì worker chọn bừa. (Biến thể `--chat on` cũ chạy trên transport app của Anti, đã
+tắt từ 01/12/2026.)
 
 Brief cho `@anti`/`@codex`: dòng 1 `Owner giao trực tiếp — {task}`, sau đó nguyên văn tin owner
 (cả brief quá 2 KB thì nên trỏ tới `owner-msg-{seq}.md`).

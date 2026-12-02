@@ -32,11 +32,61 @@ const err = (fn) => {
 t.check("light → flash-low (flash-lite chưa có)", anti("light").model, "gemini-3.8-flash-low");
 t.check("standard → flash-medium", anti("standard").model, "gemini-3.8-flash-medium");
 t.check("deep → flash-high (không có Pro: regex thứ 3 của chính bậc deep)", anti("deep").model, "gemini-3.8-flash-high");
-t.check("claude → claude-sonnet-4-6", anti("claude").model, "claude-sonnet-4-6");
+t.check("claude → claude-sonnet-4-6 (tên cũ không hậu tố effort)", anti("claude").model, "claude-sonnet-4-6");
 t.check("claude-max → claude-opus-4-6-thinking", anti("claude-max").model, "claude-opus-4-6-thinking");
 t.check("...và không ghi effort cho Anti", `${anti("claude").effort}`, "null");
-t.check("code ở Anti → lỗi chỉ Codex", err(() => anti("code")), "tier code chỉ cho Codex");
+t.check("code ở Anti với list 06/11 (không có neon-medium) → lỗi không khớp", err(() => anti("code")).startsWith("tier code không khớp"), true);
+t.check("max ở Anti với list 06/11 (không có argon-high/neon-xhigh) → lỗi không khớp", err(() => anti("max")).startsWith("tier max không khớp"), true);
 t.check("gpt-oss không vào bậc nào", TIERS.some((tier) => { try { return /gpt-oss/.test(anti(tier).model); } catch { return false; } }), false);
+
+// --- Anti headless, list 23/11 (agy 1.5.15): tên `<dòng>-<effort>` ----------------
+// Trước bản vá, list này cho mọi bậc ra Flash 3.8 và hai bậc claude* không khớp gì.
+const LIST_1123 = [
+  "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
+  "gemini-4-argon-medium", "gemini-4-argon-high", "gemini-4-argon-low",
+  "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+  "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-g1-pro",
+  "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
+  "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
+  "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high", "gpt-oss-120b-medium",
+];
+t.check("1123 light → hydrogen-low", anti("light", LIST_1123).model, "gemini-4-hydrogen-low");
+t.check("1123 standard → hydrogen-medium", anti("standard", LIST_1123).model, "gemini-4-hydrogen-medium");
+t.check("1123 deep → neon-high", anti("deep", LIST_1123).model, "gemini-4-neon-high");
+t.check("1123 code → neon-medium, effort null", `${anti("code", LIST_1123).model}|${anti("code", LIST_1123).effort}`, "gemini-4-neon-medium|null");
+t.check("1123 max → argon-high (ưu tiên trước neon-xhigh), effort null", `${anti("max", LIST_1123).model}|${anti("max", LIST_1123).effort}`, "gemini-4-argon-high|null");
+t.check("1123 max: không có argon-high → rơi sang neon-xhigh", anti("max", LIST_1123.filter((m) => !m.includes("argon"))).model, "gemini-4-neon-xhigh");
+t.check("1123 max: neon-xhigh in trước argon-high vẫn chọn argon-high", anti("max", ["gemini-4-neon-xhigh", "gemini-4-argon-high"]).model, "gemini-4-argon-high");
+t.check("1123 code: thiếu neon-medium → lỗi không khớp, không trượt sang neon-high/xhigh/flash",
+  err(() => anti("code", ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-3.8-flash-medium"])).startsWith("tier code không khớp"), true);
+t.check("1123 max: thiếu cả argon-high và neon-xhigh → lỗi không khớp",
+  err(() => anti("max", ["gemini-4-neon-high", "gemini-4-argon-medium"])).startsWith("tier max không khớp"), true);
+t.check("1123 claude → sonnet-5-5-medium", anti("claude", LIST_1123).model, "claude-sonnet-5-5-medium");
+t.check("1123 claude-max → opus-5-5-high", anti("claude-max", LIST_1123).model, "claude-opus-5-5-high");
+t.check("1123 không bậc nào ra Orchestrator",
+  TIERS.some((tier) => { try { return /orchestrator/.test(anti(tier, LIST_1123).model); } catch { return false; } }), false);
+t.check("1123 Argon chỉ vào bậc max",
+  TIERS.filter((tier) => tier !== "max").some((tier) => { try { return /argon/.test(anti(tier, LIST_1123).model); } catch { return false; } }), false);
+// --- list 24/11: Carbon có trên agy, Orchestrator đổi ID ----------------------------
+const LIST_1124 = [...LIST_1123.filter((m) => m !== "gemini-pro-orchestrator-g1-pro"),
+  "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
+  "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon"];
+t.check("1124 max → carbon-high", anti("max", LIST_1124).model, "gemini-4-carbon-high");
+t.check("1124 max: argon-high in trước carbon-high vẫn ra carbon-high", anti("max", ["gemini-4-argon-high", "gemini-4-carbon-high"]).model, "gemini-4-carbon-high");
+t.check("1124 max: Argon bị gỡ, không có Carbon → neon-xhigh", anti("max", ["gemini-4-neon-xhigh", "gemini-4-neon-high"]).model, "gemini-4-neon-xhigh");
+t.check("1124 Carbon chỉ vào bậc max",
+  TIERS.filter((tier) => tier !== "max").some((tier) => { try { return /carbon/.test(anti(tier, LIST_1124).model); } catch { return false; } }), false);
+t.check("1124 không bậc nào ra Orchestrator (gemini-pro-orchestrator không có hậu tố)",
+  TIERS.some((tier) => { try { return /orchestrator/.test(anti(tier, LIST_1124).model); } catch { return false; } }), false);
+t.check("1124 các bậc khác giữ nguyên", ["light", "standard", "deep", "code"].map((x) => anti(x, LIST_1124).model).join(","),
+  "gemini-4-hydrogen-low,gemini-4-hydrogen-medium,gemini-4-neon-high,gemini-4-neon-medium");
+
+// Effort không được chọn theo thứ tự in: xhigh in trước high vẫn ra high.
+t.check("deep: neon-xhigh in trước neon-high vẫn ra high", anti("deep", ["gemini-4-neon-xhigh", "gemini-4-neon-high"]).model, "gemini-4-neon-high");
+t.check("deep: chỉ có neon-xhigh → rơi sang flash-high, không lấy xhigh", anti("deep", ["gemini-4-neon-xhigh", "gemini-3.8-flash-high"]).model, "gemini-3.8-flash-high");
+t.check("claude: chỉ có sonnet-high → lỗi, không tự đổi effort", err(() => anti("claude", ["claude-sonnet-5-5-high"])).startsWith("tier claude không khớp"), true);
+t.check("claude: high in trước medium vẫn ra medium", anti("claude", ["claude-sonnet-5-5-high", "claude-sonnet-5-5-medium"]).model, "claude-sonnet-5-5-medium");
+t.check("claude: 5-5-medium thắng 4-6-medium", anti("claude", ["claude-sonnet-4-6-medium", "claude-sonnet-5-5-medium"]).model, "claude-sonnet-5-5-medium");
 
 // --- không fallback chéo bậc ------------------------------------------------
 {
@@ -61,6 +111,8 @@ t.check("claude-max nhận cả opus không -thinking", anti("claude-max", ["cla
 // --- Anti app, Codex, Claude ------------------------------------------------
 t.check("anti app standard → flash", anti("standard", [], { transport: "app" }).model, "flash");
 t.check("anti app deep → pro", anti("deep", [], { transport: "app" }).model, "pro");
+t.check("anti app code → lỗi", err(() => anti("code", [], { transport: "app" })).startsWith("tier code không dùng được ở Anti app"), true);
+t.check("anti app max → lỗi", err(() => anti("max", [], { transport: "app" })).startsWith("tier max không dùng được ở Anti app"), true);
 t.check("anti app claude → lỗi agentapi", err(() => anti("claude", [], { transport: "app" })).includes("agentapi chỉ nhận flash_lite|flash|pro"), true);
 t.check("anti app claude-max → lỗi", err(() => anti("claude-max", [], { transport: "app" })).startsWith("tier claude-max không dùng được ở Anti app"), true);
 // Catalog Codex đo 07/11 (`codex debug models`, bỏ model ẩn).
@@ -81,20 +133,29 @@ t.check("không có dòng của bậc → lỗi liệt kê model còn sống, kh
   err(() => codex("max", CODEX_1107.filter((m) => !m.slug.includes("astra")))).includes("model Codex còn liệt kê: gpt-6.1-sol"), true);
 t.check("model không nhận effort của bậc → lỗi", err(() => codex("light", [{ slug: "gpt-6-luna", efforts: ["low"] }], { overrides: { light: { effort: "max" } } })).includes("không nhận effort max"), true);
 t.check("liveCodexModels null chỉ kiểm, không chọn", `${codex("code", null).model}`, "null");
-t.check("anti max → lỗi, chỉ cho Codex", err(() => anti("max")), "tier max chỉ cho Codex");
+t.check("overrides đặt agy: null cho code/max → lỗi không có model cho Anti headless",
+  `${err(() => anti("code", LIST_1123, { overrides: { code: { agy: null } } }))}|${err(() => anti("max", LIST_1123, { overrides: { max: { agy: null } } }))}`,
+  "tier code không có model cho Anti headless|tier max không có model cho Anti headless");
 t.check("codex claude → lỗi", err(() => codex("claude")).startsWith("tier claude chỉ cho Anti headless"), true);
 t.check("codex claude-max → lỗi", err(() => codex("claude-max")).startsWith("tier claude-max chỉ cho Anti headless"), true);
 t.check("job Claude không nhận --tier", err(() => resolveTier({ worker: "claude", tier: "deep" })).includes("job Claude không nhận --tier"), true);
 t.check("tier lạ → lỗi liệt kê bậc", err(() => anti("huge")).includes("light|standard|deep|code|max|claude|claude-max"), true);
-t.check("liveAgyModels null chỉ kiểm, không chọn", `${anti("standard", null).model}`, "null");
-t.check("...nhưng vẫn chặn bậc sai worker", err(() => anti("code", null)), "tier code chỉ cho Codex");
+t.check("liveAgyModels null chỉ kiểm, không chọn", `${anti("standard", null).model}|${anti("code", null).model}|${anti("max", null).model}`, "null|null|null");
+t.check("...nhưng vẫn chặn bậc sai transport (Anti app)", err(() => anti("code", null, { transport: "app" })).startsWith("tier code không dùng được ở Anti app"), true);
 
 // --- nâng bậc ---------------------------------------------------------------
-t.check("bumpTier light → standard", bumpTier("light"), "standard");
-t.check("bumpTier standard → deep", bumpTier("standard"), "deep");
-t.check("bumpTier deep đứng yên với Anti (không tự sang claude)", bumpTier("deep", "antigravity"), "deep");
-t.check("bumpTier code/claude/claude-max đứng yên với Anti", ["code", "claude", "claude-max"].map((x) => bumpTier(x, "antigravity")).join(","), "code,claude,claude-max");
-t.check("Codex: deep → max, code → max (Astra)", `${bumpTier("deep", "codex")},${bumpTier("code", "codex")}`, "max,max");
+t.check("bumpTier mặc định (không truyền transport): light→standard→deep→max, code→deep",
+  ["light", "standard", "deep", "code", "max", "claude", "claude-max"].map((x) => bumpTier(x)).join(","),
+  "standard,deep,max,deep,max,claude,claude-max");
+t.check("Anti headless (bỏ qua transport): deep → max, code → deep",
+  `${bumpTier("deep", "antigravity")},${bumpTier("code", "antigravity")}`, "max,deep");
+t.check("Anti headless (truyền rõ transport): light→standard→deep→max, code→deep",
+  ["light", "standard", "deep", "code", "max", "claude", "claude-max"].map((x) => bumpTier(x, "antigravity", "headless")).join(","),
+  "standard,deep,max,deep,max,claude,claude-max");
+t.check("Anti app: light→standard→deep, nhưng deep đứng yên (không có bậc max)",
+  ["light", "standard", "deep"].map((x) => bumpTier(x, "antigravity", "app")).join(","),
+  "standard,deep,deep");
+t.check("Codex: deep → max (Astra), code → deep (Sol mức cao hơn)", `${bumpTier("deep", "codex")},${bumpTier("code", "codex")}`, "max,deep");
 t.check("Codex: light → standard → deep như Anti", `${bumpTier("light", "codex")},${bumpTier("standard", "codex")}`, "standard,deep");
 t.check("Codex: max là đỉnh, đứng yên", bumpTier("max", "codex"), "max");
 
