@@ -4,8 +4,10 @@
  *
  * Two transports, same contract:
  *   headless  `agy -p` -- fast, no UI, returns structured JSON with duration
- *                         and token usage. The default.
- *   app       `agentapi new-conversation` -- creates a real conversation in the
+ *                         and token usage. The default, and since 2026-12-01 the
+ *                         only one the CLI accepts (Antigravity terms section 6;
+ *                         see ANTI_HEADLESS_ONLY in crew-manifest.mjs).
+ *   app       (refused at the CLI) `agentapi new-conversation` -- creates a real conversation in the
  *                         Antigravity 2.0 desktop app so the user can watch it,
  *                         then polls the conversation store until it settles.
  *                         Pass `--resume <conversationId>` to send the prompt
@@ -924,6 +926,14 @@ export async function main(argv, { deps = {} } = {}) {
   };
   try {
     opts = parseArgv(argv);
+    // The app transport is refused at the CLI door, before the manifest branch,
+    // so running this adapter by hand is not a way back to it (same shape as
+    // codex-run.mjs). `runAnti({ mode: "app" })` stays callable for the tests
+    // that pin how the app path behaved; nothing in crew calls it any more.
+    if (opts.mode === "app") {
+      const { ANTI_HEADLESS_ONLY } = await import("./crew-manifest.mjs");
+      throw new AntiRunError(ANTI_HEADLESS_ONLY);
+    }
     // Recorded before the job spawns, not after it returns. A job that is still
     // working has no result to write, so without this the manifest showed it as
     // `pending` with no start time -- and the collect gate cannot tell a live

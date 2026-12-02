@@ -369,6 +369,22 @@ export const CODEX_HEADLESS_ONLY =
   "  → app chỉ còn cho Antigravity";
 
 /**
+ * Anti app transport is off too, for a different reason: it is a terms boundary,
+ * not a measurement. Antigravity's Additional Terms section 6 (rewritten
+ * 2026-12-01) permits running the unmodified harness "through its supported
+ * interfaces" -- ACP, or the CLI in headless mode called as a tool or subagent
+ * from another harness. The app path is neither: it reads the app's
+ * `--csrf_token` out of its process arguments and drives the desktop app
+ * through `agentapi`, and section 6(a) bans using Antigravity credentials inside
+ * third-party software outside the official runtime. Shared with anti-run.mjs
+ * for the same reason as the Codex message above.
+ */
+export const ANTI_HEADLESS_ONLY =
+  "Antigravity chỉ chạy headless; transport app đã tắt (điều khoản Antigravity mục 6, 01/12/2026)\n" +
+  "  → đường app đọc csrf_token của app và lái app qua agentapi, không phải giao diện được hỗ trợ\n" +
+  "  → dùng headless (mặc định); cần làm tiếp thread thì `crew run anti --resume <conversationId>`";
+
+/**
  * The previous rule -- "app when the user wants to watch" -- was not a rule: it
  * could not be checked, so 34 historical jobs split 10/24 between the two
  * transports with no way to ask why any single one went where it went.
@@ -416,15 +432,11 @@ function resolveRouting(job) {
   if (job.worker === "codex" && transport === "app") {
     throw new ManifestError(CODEX_HEADLESS_ONLY);
   }
-  if (transport !== fallback && !job.note) {
-    throw new ManifestError(
-      `job overrides the ${job.role} default transport (${fallback} → ${transport}) with no reason\n` +
-      `  → pass note: "<why>"; an override without one is transport picked by feel again\n` +
-      `  → app is worth its cost only for Antigravity, in three cases: a job that will\n` +
-      `    hit a permission prompt a person must answer, exploratory work with no\n` +
-      `    acceptance writable in advance, or a thread that must be resumable in a\n` +
-      `    later session`,
-    );
+  // Every worker that could take `app` now refuses it, so headless is the only
+  // transport a new job can record. TRANSPORTS keeps "app" so manifests written
+  // before 2026-12-01 still read back and `assertTransport` can still name it.
+  if (transport === "app") {
+    throw new ManifestError(ANTI_HEADLESS_ONLY);
   }
   return { role: job.role, transport };
 }
@@ -446,6 +458,7 @@ const SEALED_JOB_FIELDS = new Set([
   "holdsFingerprint", "holdsTamper", ...Object.values(READER_LEDGERS),
   "tier", "chainOf", "slice", "chainStartedAt", "chainSlices", "chainElapsedMs",
   "chainCheckpointAt", "chainCheckpointSlice", "chainStoppedFor",
+  "acceptCmd", "acceptCwd",
 ]);
 
 /**
@@ -521,6 +534,29 @@ function assertFilesMayModify(list, workspace, layout = null) {
   }
 }
 
+/** Lệnh nghiệm thu (`--accept-cmd`) và thư mục chạy tương đối (`--accept-cwd`). */
+function assertAcceptFields(acceptCmd, acceptCwd) {
+  const hasCmd = acceptCmd !== undefined && acceptCmd !== null;
+  const hasCwd = acceptCwd !== undefined && acceptCwd !== null;
+  if (hasCmd && (typeof acceptCmd !== "string" || !acceptCmd.trim())) {
+    throw new ManifestError(`acceptCmd phải là chuỗi khác rỗng, nhận ${JSON.stringify(acceptCmd)}`);
+  }
+  if (hasCwd) {
+    if (!hasCmd) {
+      throw new ManifestError("khai acceptCwd phải đi kèm acceptCmd");
+    }
+    if (typeof acceptCwd !== "string") {
+      throw new ManifestError(`acceptCwd phải là chuỗi, nhận ${JSON.stringify(acceptCwd)}`);
+    }
+    if (isAbsolute(acceptCwd)) {
+      throw new ManifestError(`acceptCwd phải là đường dẫn tương đối trong workspace, nhận đường tuyệt đối ${acceptCwd}`);
+    }
+    if (normalize(acceptCwd).split(sep).includes("..") || acceptCwd.split(/[\\/]/).includes("..")) {
+      throw new ManifestError(`acceptCwd không được chứa "..", nhận ${acceptCwd}`);
+    }
+  }
+}
+
 export function addJob(manifestPath, job) {
   let added;
   updateManifest(manifestPath, (m) => {
@@ -543,6 +579,7 @@ export function addJob(manifestPath, job) {
     const { role, transport } = resolveRouting(job);
     assertEvidencePath(job.evidence, layoutOf(m));
     assertFilesMayModify(job.filesMayModify, m.workspace, layoutOf(m));
+    assertAcceptFields(job.acceptCmd, job.acceptCwd);
     const extra = { ...job.extra };
     for (const field of SEALED_JOB_FIELDS) {
       if (field in extra) {
@@ -566,6 +603,8 @@ export function addJob(manifestPath, job) {
       tier: job.tier ?? null,
       // Lát k của chuỗi job `chainOf` (lát 1 là chính job gốc, không có field này).
       ...(isSlice ? { chainOf: job.chainOf, slice: job.slice } : {}),
+      ...(job.acceptCmd != null ? { acceptCmd: job.acceptCmd } : {}),
+      ...(job.acceptCwd != null ? { acceptCwd: job.acceptCwd } : {}),
       title: job.title,
       evidence: job.evidence,
       // Path prefixes this job is allowed to write outside tasks/{task}/. Some
@@ -666,7 +705,7 @@ export function updateJob(manifestPath, seq, patch) {
     // transport makes `assertTransport` stop checking; a rewritten evidence
     // path re-points the proof after the fact. Progress fields are patchable,
     // identity is not.
-    for (const field of ["seq", "worker", "role", "transport", "evidence"]) {
+    for (const field of ["seq", "worker", "role", "transport", "evidence", "acceptCmd", "acceptCwd"]) {
       if (field in patch && patch[field] !== job[field]) {
         throw new ManifestError(
           `updateJob không được đổi "${field}" của job ${seq}\n` +
@@ -786,6 +825,7 @@ export function claimRunSlot(manifestPath, seq, { startedAt, timeoutMs, resumeId
     delete job.writeSandbox;
     delete job.sandboxBypass;
     delete job.sandboxDenied;
+    delete job.acceptance;
     // Conversation của lượt trước không thuộc lượt này: để lại thì guard ở trên coi nó
     // là đang bận suốt lượt mới, và `crew-session latest` trả nó như conversation mới
     // nhất. Id cũ vào note để vẫn resume được. Ghi `resumedFrom` trong khoá để adapter

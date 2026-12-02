@@ -176,13 +176,15 @@ const throwsGuard = (fn) => {
   // read on exactly one branch, and was dropped in silence on the other.
   const cases = [
     { name: "anti headless --title", adapter: ANTI, extra: ["--title", "x"], flag: "--title" },
-    { name: "anti app --agy-mode", adapter: ANTI, extra: ["--mode", "app", "--agy-mode", "plan"], flag: "--agy-mode" },
+    // Since 2026-12-01 the whole app mode is refused at the CLI door, before any
+    // per-flag check: the refusal names the transport, not the flag.
+    { name: "anti app --agy-mode", adapter: ANTI, extra: ["--mode", "app", "--agy-mode", "plan"], flag: "--agy-mode", want: /Antigravity chỉ chạy headless/ },
   ];
   for (const c of cases) {
     const evidence = join(RUN_DIR_REL, `unsupported-${c.flag.replace(/-/g, "")}.md`);
     const r = run(c.adapter, { evidence, extra: c.extra });
     t.check(`${c.name} is refused instead of ignored`,
-      new RegExp(`${c.flag} is not available`).test(r.stderr), true);
+      (c.want ?? new RegExp(`${c.flag} is not available`)).test(r.stderr), true);
     t.check("...and spawned nothing", ranNothing(evidence), true);
   }
 }

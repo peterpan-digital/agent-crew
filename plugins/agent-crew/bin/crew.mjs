@@ -25,12 +25,18 @@ const SCRIPT_COMMANDS = {
   reconcile: { file: "crew-reconcile.mjs", help: "vá sổ từ evidence trên đĩa: <manifest> [--cancel-orphans]" },
   session: { file: "crew-session.mjs", help: "run-for | latest --worker anti|codex [--task <task>]" },
   probe: { file: "crew-runtime-probe.mjs", help: "đọc runtime Codex mà run đang ngồi lên" },
-  "anti-env": { file: "anti-env.mjs", help: "runtime của app Antigravity (pid, địa chỉ)" },
-  "anti-status": { file: "anti-status.mjs", help: "tiến độ một conversation Antigravity (chỉ đọc)" },
   "export-session": { file: "claude-session-export.mjs", help: "xuất phiên Claude thành bản bàn giao gầy" },
   "state-read": { file: "agent-state-read.mjs", help: "in trạng thái các phiên khác (cho hook SessionStart)" },
   "state-write": { file: "agent-state-write.mjs", help: "ghi trạng thái phiên này (cho hook Stop)" },
 };
+
+/**
+ * Lệnh của transport app Anti, tắt từ 01/12/2026: `anti-env` đọc csrf_token của app
+ * Antigravity, `anti-status` đọc conversation qua agentapi — cả hai ngoài "giao diện
+ * được hỗ trợ" của điều khoản Antigravity mục 6. Gõ vào thì báo lý do, không im lặng
+ * thành "lệnh lạ".
+ */
+const RETIRED_COMMANDS = new Set(["anti-env", "anti-status"]);
 
 /** `crew run anti|codex ...` → adapter của worker đó. */
 const ADAPTERS = { anti: "anti-run.mjs", antigravity: "anti-run.mjs", codex: "codex-run.mjs" };
@@ -134,6 +140,11 @@ async function main(argv) {
     const gate = await quotaGate(worker, expanded, { cwd: process.cwd() });
     if (gate.refuse !== null) return gate.refuse;
     return runScript(file, gate.argv);
+  }
+  if (RETIRED_COMMANDS.has(cmd)) {
+    const { ANTI_HEADLESS_ONLY } = await import("../scripts/crew-manifest.mjs");
+    process.stderr.write(`crew ${cmd}: đã tắt cùng transport app của Anti\n  ${ANTI_HEADLESS_ONLY}\n`);
+    return 2;
   }
   if ((SCRIPT_COMMANDS[cmd] || CLI_COMMANDS[cmd]) && asksHelp(rest) && !SCRIPT_COMMANDS[cmd]?.ownHelp) {
     process.stdout.write(commandHelp(cmd));

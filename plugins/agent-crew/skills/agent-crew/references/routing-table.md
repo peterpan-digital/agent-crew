@@ -2,13 +2,14 @@
 
 ## Tiêu chí phân việc
 
-Không phân theo "dễ / khó". Phân theo **rule đã thành văn hay chưa**:
+Không phân theo "dễ / khó". Phân theo **rule/spec đã thành văn hay chưa**:
 
 | Điều kiện | Worker |
 | --- | --- |
 | Rule đã viết thành văn trong `SKILL.md`, chỉ cần thi hành đúng và nhanh | **Antigravity** |
+| Build có spec rõ và lệnh kiểm chạy được (`--accept-cmd`) | **Antigravity** hoặc **Codex** `--tier code`, chọn theo quota |
 | Cần phán đoán ngoài văn bản: đọc số, chọn hướng, quyết định nghiệp vụ | **Claude** |
-| Code, pipeline, logic nhiều bước, refactor | **Codex** |
+| Code chưa viết nổi spec trước, refactor lớn chưa rõ hướng, sửa bug chưa rõ nguyên nhân, job cần `--workspace-cli`/`danger-full-access` | **Codex** |
 
 Lý do Antigravity được nhiều việc hơn cảm giác trực quan: nó nhanh và làm rất gọn khi
 bộ case đã ràng kỹ. Điểm yếu của nó là suy luận mở, không phải tốc độ hay độ chính xác
@@ -21,8 +22,8 @@ Chia theo **rule đã thành văn hay chưa**, không theo dễ/khó:
 | Worker | Loại việc |
 | --- | --- |
 | **Claude** | Việc cần phán đoán ngoài văn bản: đọc số rồi kết luận, xếp ưu tiên, viết report chính thức, audit trạng thái, quyết định đánh đổi |
-| **Codex** | Code và pipeline: viết/refactor tool, workflow, dedup/clustering, transform dữ liệu phức tạp, chạy theo lô |
-| **Antigravity** | Việc đã có rule viết sẵn trong một skill: lọc theo tiêu chí, readback/export, chuẩn hoá bảng, điền metadata theo mẫu, audit nhiều URL, việc cần browser tools |
+| **Codex** | Code và pipeline còn mở: viết/refactor tool khi hướng chưa chốt, workflow, dedup/clustering, transform dữ liệu phức tạp, chạy theo lô, việc cần Workspace CLI hoặc full access |
+| **Antigravity** | Việc đã có rule viết sẵn trong một skill: lọc theo tiêu chí, readback/export, chuẩn hoá bảng, điền metadata theo mẫu, audit nhiều URL, việc cần browser tools. **Và** build có spec + lệnh kiểm (`--tier code`) |
 
 Tên skill cụ thể của từng repo nằm ở `CLAUDE.md` của repo đó, không ở đây. Repo có bảng
 skill → worker thì bảng đó thắng; không có thì route theo loại việc ở trên.
@@ -31,11 +32,38 @@ Bảng này chỉ trả lời **ai làm**. Nó không có cột transport: trans
 tính của loại việc. Cùng một việc có thể là owner hay assist tuỳ ai chịu trách nhiệm về
 đầu ra — và cả hai đều chạy `headless` trừ khi có lý do viết ra.
 
+## Build có spec: Anti hay Codex
+
+Tới 23/11 mọi việc code đi Codex. Từ 24/11 Anti nhận được việc build, với hai điều kiện
+viết ra được **trước** khi bắn: spec nói rõ hành vi cần có, và một lệnh kiểm chạy được
+(test, script so khớp) để khai `--accept-cmd`. Thiếu một trong hai thì vẫn Codex — điểm yếu
+của Anti là suy luận mở, và không có lệnh kiểm thì không ai bắt được chỗ nó đoán sai.
+
+Chọn bên nào: `crew quota`, bên còn nhiều quota hơn nhận; ngang nhau thì Anti (để Codex cho
+việc còn mở). Một bên cạn thì bên kia nhận. Mỗi job build khai `--accept-cmd`: gate tự chạy
+lệnh, nên worker tự khai `DONE` mà lệnh đỏ vẫn ra `FAIL`.
+
+Số đo (run `261123-2334`, `261124-0030`, n=1 mỗi ô):
+
+| Bài | Model | Kết quả |
+| --- | --- | --- |
+| 1 module + test, spec rõ (17 ca ẩn) | Hydrogen high / Neon high / Argon high / Flash 3.8 high | cả 4 qua 17/17; Hydrogen nhanh nhất (105s), Flash 3.8 chậm nhất (281s) |
+| 6 file của chính crew: code, CLI, test, tài liệu (28 ca ẩn + toàn bộ test) | Neon high | 28/28, toàn bộ test xanh — bản được lấy |
+| như trên | Argon high | 28/28 nhưng một test tự viết sai, worker không chạy được nên không thấy, vẫn tự báo `DONE_WITH_CONCERNS` |
+
+Ca Argon là lý do `--accept-cmd` bắt buộc với job build: không có nó gate đã cho bản hỏng `PASS`.
+Chưa có số đo Anti so với Codex trên cùng bài (Codex cạn quota ngày đo).
+
 ## Transport
 
-**`headless` là mặc định cho cả `owner` và `assist`.** Chọn `app` là ghi đè, và ghi đè
-phải kèm `--note` nói vì sao — không note thì `crew add-job` từ chối. **Codex chỉ chạy
-`headless`** (từ 2.0.4): `--worker codex --transport app` bị từ chối dù có note.
+**Mọi job chạy `headless`.**
+
+> **Từ 01/12/2026 transport `app` tắt cho cả Anti** (Codex đã tắt từ 2.0.4): `crew add-job`
+> và `crew run anti` từ chối `--transport app` / `--mode app`. Lý do: điều khoản Antigravity mục 6
+> chỉ cho chạy `agy` nguyên bản qua giao diện được hỗ trợ (headless, ACP); đường app đọc
+> `csrf_token` của app và lái app qua `agentapi`. Phần nói về `app` dưới đây là lịch sử, giữ để
+> đọc run cũ.
+
 
 | Vai trò | Nghĩa là | Transport mặc định |
 | --- | --- | --- |
@@ -62,18 +90,13 @@ khác nhau — rule 25/08 trước đó nối chúng lại là nối sai, và ph
 Nói gọn: `app` **quan sát yếu hơn** `headless` ở cả hai runtime. Nên nó phải là ngoại lệ
 có lý do, không phải mặc định.
 
-### Ba ca `app` đáng giá (user chốt 25/08, chỉ còn cho Anti)
+### Ba ca trước đây giao Anti `app` (đã tắt 01/12/2026)
 
-1. **Job Anti sẽ gặp prompt permission cần người trả.** Anti app cho người bấm đồng ý;
-   headless gặp prompt là silent-fail. Đây là ca app mạnh nhất còn lại.
-2. **Việc mở/khám phá, chưa viết nổi acceptance trước.** Không có tiêu chí chấm thì mất
-   evidence-first cũng không mất gì; đổi lại owner nhìn được quá trình.
-3. **Cần thread resume làm tiếp buổi sau.** `crew run anti --resume <conversationId>`:
-   `agentapi` giữ conversation ở store riêng của app nên sống qua phiên Claude.
-   Codex không cần app cho ca này: `crew run codex --resume <conversationId>` chạy
-   headless, tiếp được cả thread app cũ (đo 23/09).
-
-Ngoài 3 ca này, chọn `app` là đang trả giá quan sát để lấy một thứ chưa nêu được.
+| Ca cũ | Giờ |
+| --- | --- |
+| Job sẽ gặp prompt permission cần người trả | Claude tự làm phần đó, hoặc Codex với cờ quyền |
+| Việc mở/khám phá, chưa viết nổi acceptance | Codex, hoặc Claude tự làm |
+| Cần thread làm tiếp buổi sau | Headless `--resume <conversationId>` — Anti và Codex đều có |
 
 ### Luật chọn transport theo loại việc
 
@@ -82,7 +105,7 @@ Ngoài 3 ca này, chọn `app` là đang trả giá quan sát để lấy một 
 | Đọc/ghi file, Sheet, script, code | **headless**, mặc định | Quyền hẹp nhất đủ dùng, đã nghiệm thu |
 | Google Workspace | **headless + `--workspace-cli on`** | Owner chốt 22/09: luôn đi Workspace CLI. **Không có lối tắt qua app** — app cũng bị sandbox nên `gws` không ghi nổi `token_cache.json` |
 | Cần trình duyệt / Computer Use / ghi ngoài repo | **headless + `--sandbox-mode danger-full-access`** | Bậc sandbox là thứ duy nhất chặn; app mode không thay thế được |
-| Việc cần ngữ cảnh một thread đang có | `--resume <conversationId>` (Codex: headless; Anti: cùng transport của job trước) | Xem "Ba ca `app` đáng giá" |
+| Việc cần ngữ cảnh một thread đang có | `--resume <conversationId>` (headless, cả Anti lẫn Codex) | Xem "Ba ca `app` đáng giá" |
 
 ### Luật transport chi tiết nằm ở đâu
 
@@ -90,10 +113,10 @@ Bảng này chỉ đủ để chọn đường. Luật chi tiết nằm ở các
 
 | Cần biết | File |
 | --- | --- |
-| Job Anti `app`, resume Anti/Codex, giãn lệnh dispatch, heartbeat, báo im lặng của Anti app | `transport-va-resume.md` |
+| Resume Anti/Codex, giãn lệnh dispatch, heartbeat (mục Anti app: chỉ để đọc run cũ) | `transport-va-resume.md` |
 | `--workspace-cli on`, `--sandbox-mode`, connector Google, `401`, cổng kho credential | `quyen-han-worker.md` |
 | Bảng verdict, cửa sổ phạm vi, retry, reconcile orphan, hold | `nghiem-thu-chi-tiet.md` |
-| Owner gõ `@anti`/`@codex`, resume theo manifest, phiên chat với worker, review 2 vòng | `phoi-hop-owner.md` |
+| Owner gõ `@anti`/`@codex`, resume theo manifest, review 2 vòng | `phoi-hop-owner.md` |
 
 Nhật ký đo (vì sao các luật đó ra đời, số đo từng ngày) ở
 `docs/transport-measurements.md` của plugin. Không cần đọc để vận hành.
@@ -125,13 +148,13 @@ giác việc nặng hay nhẹ. Ghi bằng `crew add-job --tier <bậc>`; crew đ
 
 | Loại việc | `--tier` | Anti headless (`agy`) | Anti app (`agentapi`) | Codex (headless) |
 | --- | --- | --- | --- | --- |
-| Điền theo mẫu, chuẩn hoá bảng, readback/export | `light` | flash-lite, không có thì flash-low | `flash_lite` | Luna mới nhất, `low` |
-| Thi hành skill nhiều case, crawl + phân loại theo whitelist | `standard` | flash-medium | `flash` | Terra mới nhất, `medium` |
-| Suy luận từ dữ liệu sang output chưa có mẫu sẵn; sửa bug khó | `deep` | pro-high, pro, không có Pro thì flash-high | `pro` | Sol mới nhất, `xhigh` |
-| Code/pipeline nhiều bước, refactor tool | `code` | — | — | Sol mới nhất, `high` |
-| Việc khó nhất: kiến trúc lớn, bài toán `deep`/`code` chưa giải được | `max` | — | — | Astra mới nhất, `max` |
-| Phán đoán sâu muốn giao đi để đỡ token Claude; viết/tổng hợp cần giọng tốt | `claude` | claude-sonnet bản mới nhất | — | — |
-| Như trên, việc khó nhất (suy luận nhiều bước, review thiết kế) | `claude-max` | claude-opus bản mới nhất | — | — |
+| Điền theo mẫu, chuẩn hoá bảng, readback/export | `light` | hydrogen-low, không có thì flash-lite → flash-low | `flash_lite` | Luna mới nhất, `low` |
+| Thi hành skill nhiều case, crawl + phân loại theo whitelist | `standard` | hydrogen-medium, không có thì flash-medium | `flash` | Terra mới nhất, `medium` |
+| Suy luận từ dữ liệu sang output chưa có mẫu sẵn; sửa bug khó | `deep` | neon-high, không có thì pro-high → pro → flash-high | `pro` | Sol mới nhất, `xhigh` |
+| Code/pipeline nhiều bước, refactor tool; build có spec và lệnh kiểm | `code` | neon-medium | — | Sol mới nhất, `high` |
+| Việc khó nhất: kiến trúc lớn, bài toán `deep`/`code` chưa giải được | `max` | carbon-high, không có thì argon-high → neon-xhigh | — | Astra mới nhất, `max` |
+| Phán đoán sâu muốn giao đi để đỡ token Claude; viết/tổng hợp cần giọng tốt | `claude` | claude-sonnet bản mới nhất, mức `medium` | — | — |
+| Như trên, việc khó nhất (suy luận nhiều bước, review thiết kế) | `claude-max` | claude-opus bản mới nhất, mức `high` | — | — |
 
 Bảng này **cố ý không ghi tên model đầy đủ**. Tên đổi theo đợt phát hành của nhà cung cấp,
 và một tên cũ nằm trong tài liệu là job chết ngay lượt đầu (đo 16/10: `gemini-3.7-flash-medium`
@@ -140,6 +163,25 @@ lúc ghi sổ (regex neo, lấy bản cao nhất); `crew doctor` in mỗi bậc 
 không khớp tên còn sống thì `add-job` báo lỗi kèm danh sách, **không** trượt sang bậc khác.
 Nhà cung cấp đổi lược đặt tên thì repo ghi đè bằng `modelTiers` trong `crew.config.json`
 (`{"deep": {"agy": ["^gemini-[\\d.]+-pro$"]}}`; khoá `agy`/`app`/`codex`/`effort`), không cần sửa code.
+
+**Anti từ agy 1.5.x (đo 23/11):** tên model là `<dòng>-<effort>` (`gemini-4-hydrogen-medium`,
+`claude-sonnet-5-5-high`). Mỗi regex của bảng chỉ khớp **một** mức effort: `pickModel` so phiên bản
+bằng cụm số nên `neon-high` và `neon-xhigh` hoà nhau, và khi hoà thì tên in trước trong `agy models`
+thắng — một regex nhiều effort là âm thầm đổi giá. Bậc `max` là Gemini 4 Carbon (có trên agy từ 24/11,
+model mạnh nhất của dòng theo Google), không có thì Argon (Google đang cho nghỉ) rồi `neon-xhigh`. Gói Pro
+tính quota Argon thành nhóm riêng chỉ hồi theo tuần (`crew quota` in dòng `Gemini 4 Argon`); gói Ultra gộp
+Carbon và Argon vào nhóm Gemini chung.
+
+**Effort: mặc định thấp, nâng khi đo thấy thiếu** (research và đo 24/11,
+`plans/reports/proposal-261124-1023-model-effort-theo-loai-viec.md`). Google, OpenAI và Anthropic
+cùng khuyên `medium`/`high` làm mặc định, còn `xhigh`/`max` chỉ khi đo thấy lợi. Vì vậy:
+- `code` của Anti là `neon-medium`: cùng bài build 6 file, neon-medium đạt 28/28 test ẩn như
+  neon-high mà tốn khoảng nửa output và thinking token. Job build luôn có `--accept-cmd`, hỏng thì
+  gate bắt và `--bump-from` lên `deep` (neon-high).
+- `claude` là sonnet `medium`: Anthropic khuyên medium cho việc agentic, và job crew là việc agentic.
+- `xhigh` của Anti chỉ còn là lựa chọn cuối của `max` (máy không có Carbon lẫn Argon).
+- Orchestrator (`gemini-pro-orchestrator*`) **không** vào bảng: cùng bài build nó tốn ~569k token,
+  gấp ~4 lần neon-medium, không nhanh hơn, kết quả như nhau.
 
 **Codex làm được việc khó**, không chỉ việc code thường: `deep` (Sol `xhigh`) và `max`
 (Astra `max`) là chỗ giao suy luận nhiều bước, sửa bug khó, thiết kế lớn khi muốn đỡ token
@@ -154,7 +196,7 @@ Claude của owner (đo 06/11: chạy headless như Gemini, JSON cùng hình d�
 headless. Credit Antigravity mỗi lượt chưa đo được từ CLI.
 
 Bậc chỉ là điểm khởi đầu. Job fail vì model yếu thì **nâng đúng 1 bậc**:
-`crew add-job --bump-from <seq>` (`light→standard→deep`, Codex thêm `deep`/`code→max`;
+`crew add-job --bump-from <seq>` (`light→standard→deep→max`, `code→deep→max`;
 tự ghi note), không nhảy thẳng
 lên bậc cao nhất cho mọi thứ — làm vậy thì lần sau không ai biết việc nào thật sự cần
 bậc cao. `deep` không tự nâng lên `claude`: đổi nhà cung cấp là quyết định có chủ ý,

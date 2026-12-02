@@ -9,7 +9,7 @@ có lời owner chen vào.
 | --- | --- |
 | Không tag | Như mọi lượt khác: Bước 0 → tự làm hoặc dispatch |
 | `@anti <việc>` / `@codex <việc>` | Owner chỉ định trực tiếp → **miễn luật ≥ 2 đầu việc** (kể cả dòng "1 đầu việc thì làm trực tiếp"), giao đúng 1 job cho worker đó. Các dòng khác của Bước 0 vẫn áp |
-| Muốn chat với worker | Mục 4 (phiên chat), không phải job `@agent` |
+| Muốn chat với worker | Mục 4: phiên chat đã tắt, đi đường `--resume` |
 
 Trước khi giao, Claude **đọc lướt** và tự trả lời 4 câu:
 
@@ -45,39 +45,28 @@ crew session latest --worker anti   # hoặc codex; layout có task thì thêm -
 - **Guard bận:** conversation còn job `pending`/`running` thì adapter từ chối **trước khi gửi**,
   job thành `failed` kèm lý do. Bắn lại sau khi job kia xong. Collect đỏ cho tới lúc đó.
 - Guard chỉ biết theo manifest, và chỉ quét các run cùng thư mục `reports/` (task cha và
-  work item là hai phạm vi). Resume vào job `failed` vì timeout (app) thì chạy trước
-  `crew anti-status <id>`: `state` còn `running` là worker vẫn
-  đang làm, đợi.
+  work item là hai phạm vi).
 
-## 4. Phiên chat có giám sát (chỉ Anti app)
+## 4. Phiên chat (tắt từ 01/12/2026)
 
-Mở khi owner muốn chat tiếp với Anti sau khi job xong, hoặc muốn hỏi ý Anti về một việc.
-Codex không có phiên chat.
+Phiên chat có giám sát chạy trên transport `app` của Anti, nên tắt cùng nó (điều khoản
+Antigravity mục 6 chỉ cho chạy `agy` nguyên bản qua giao diện được hỗ trợ). Owner muốn hỏi
+thêm worker sau khi job xong:
 
-```bash
-# add-job với --transport app --note "phiên chat với owner"; resume thì không --model
-crew run anti --manifest "$MP" --job {seq} --chat on --resume <id> \
-  --prompt-file {brief job {seq}} --timeout 25m
-```
+- Claude giao **job mới `--resume <conversationId>`** (headless), brief chứa nguyên văn câu
+  owner (mục 2). Worker trả lời vào evidence như mọi job.
+- Hoặc owner tự mở app Antigravity chat tay. Crew không theo dõi phiên đó, Claude không biết
+  gì cho tới khi owner kể lại.
 
-Chạy nền (`run_in_background`) để Claude được báo khi adapter thoát. Nói với owner:
-**"Chat trong app Anti, xong gõ 'báo Claude'."** Worker ghi 4 mục (`## Tóm tắt trao đổi`,
-`## Thay đổi từ owner`, `## Ghi ngoài brief`, `## Việc còn mở`) rồi `Status`.
+Lưu ý cho mọi job đang chạy:
 
-- **Trần 30 phút** tính từ lúc bắn. Quá thì job `failed`; `conversationId` còn, mở phiên mới
-  bằng `--resume`.
-- **Mỗi phiên báo Claude một lần.** Chat tiếp sau khi adapter thoát thì Claude không biết;
-  evidence ghi lại thì collect gắn `EVIDENCE-ĐỔI`.
-- `idle` không bắn ở phiên chat; worker đứng chờ owner là đúng thiết kế.
 - Đừng sửa file trong repo lúc job đang chạy nếu job đó **không** có sandbox ghi (sổ
   `writeSandbox.kind` null): gate quy theo thời gian sẽ tính vào job, phải bác bằng
   `--not-ours --reason` sau khi đọc transcript worker. Job có sandbox ghi thì file ngoài vùng
   của nó không bị tính. **Không bao giờ** `--not-ours`
   một file control plane hay file bảo vệ: đó là chỗ duy nhất bắt được worker ghi lén.
-- **Chen vào giữa job thường** (không `--chat`) không tin được: app giữ tin owner tới hết
-  lượt worker, chen lúc worker chờ lệnh nền thì worker không dậy. Muốn trao đổi thì mở phiên chat.
-- **Rủi ro còn lại:** owner chat sau khi adapter đã thoát mà không mở phiên chat thì không có
-  rào nào và Claude không biết.
+- **Owner chat tay trong app Antigravity** vào conversation của một job crew thì không có rào
+  nào và Claude không biết. Muốn đổi việc của worker thì nói với Claude, Claude giao job `--resume`.
 
 ## 5. Luật tin cậy
 

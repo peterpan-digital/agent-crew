@@ -1,6 +1,6 @@
 ---
 name: agent-crew
-description: "Điều phối nhiều worker làm việc song song: Claude làm việc cần phán đoán, Codex làm code/pipeline, Antigravity làm việc đã có rule sẵn. Nghiệm thu bằng file bằng chứng trên đĩa, không tin lời worker tự khai. Dùng khi 1 request có nhiều đầu việc khác loại, owner gõ @anti/@codex, hoặc repo bật giao việc chủ động (delegate: aggressive) và có việc code lớn / research."
+description: "Điều phối nhiều worker làm việc song song: Claude làm việc cần phán đoán, Codex làm code/pipeline còn mở, Antigravity làm việc đã có rule hoặc spec sẵn (cả build có lệnh kiểm). Nghiệm thu bằng file bằng chứng trên đĩa, không tin lời worker tự khai. Dùng khi 1 request có nhiều đầu việc khác loại, owner gõ @anti/@codex, hoặc repo bật giao việc chủ động (delegate: aggressive) và có việc code lớn / research."
 user-invocable: true
 when_to_use: "Trigger: giao việc, chia việc, chạy song song, nhờ Codex, nhờ Anti, nhờ Antigravity, @anti, @codex, crew, dispatch, làm nhiều việc cùng lúc, giao việc chủ động, việc code lớn, research, task dài, --chain."
 category: agent-ops
@@ -107,7 +107,7 @@ BRIEF        = mềm 2 KB (vẫn chạy, cờ BRIEF DÀI) / cứng 8 KB (adapter
 | Câu hỏi | Nếu đúng |
 | --- | --- |
 | Owner gõ `@anti`/`@codex`, hay chat với worker? | Miễn luật ≥2 đầu việc; đọc `references/phoi-hop-owner.md`. |
-| Repo khai `delegate: "aggressive"` (`crew doctor` dòng `delegate`)? | Miễn luật ≥2 đầu việc. **Tách việc thành phần, hỏi từng phần** — mọi loại việc, cả làm hình/video: phần code/script/xử lý hàng loạt → Codex `--role owner --tier code` (ước > 30m thì `--chain`); research/việc có rule → Anti `--tier standard`; Claude giữ phần cần nhìn và phán đoán, phần cần công cụ worker không có, và nghiệm thu — chạy song song với job. Tự làm hết chỉ khi cả việc < ~10 lượt gọi tool **và** < 3 file, hoặc không phần nào tách được — nói lý do một câu. Worker từng lỗi không phải lý do bỏ giao. |
+| Repo khai `delegate: "aggressive"` (`crew doctor` dòng `delegate`)? | Miễn luật ≥2 đầu việc. **Tách việc thành phần, hỏi từng phần** — mọi loại việc, cả làm hình/video: phần code/script/xử lý hàng loạt → Codex hoặc Anti `--role owner --tier code` theo Bước 3 (ước > 30m thì `--chain`); research/việc có rule → Anti `--tier standard`; Claude giữ phần cần nhìn và phán đoán, phần cần công cụ worker không có, và nghiệm thu — chạy song song với job. Tự làm hết chỉ khi cả việc < ~10 lượt gọi tool **và** < 3 file, hoặc không phần nào tách được — nói lý do một câu. Worker từng lỗi không phải lý do bỏ giao. |
 | Định giao nhiều job hoặc job dài cho một worker? | `crew quota` trước (~5s, không tốn token). Nhóm quota của bậc định dùng còn < 10% → chia sang worker kia, bậc khác (Anti: Gemini và Claude/GPT là hai nhóm riêng), hoặc tự làm. |
 | Request chỉ có 1 đầu việc? | Làm trực tiếp. Không tạo run. |
 | Mỗi đầu việc xử lý dưới ~30s? | Gom lại thành 1 job. Mở `agy` tốn 5.5s/lần. |
@@ -171,9 +171,21 @@ Tiêu chí duy nhất, theo `references/routing-table.md` — **không** phân t
 | Điều kiện | Worker |
 | --- | --- |
 | Rule đã thành văn trong một `SKILL.md`, chỉ cần thi hành đúng và nhanh | Antigravity |
+| Build có spec rõ **và** lệnh kiểm chạy được (test, script so khớp) | Anti hoặc Codex `--tier code`, kèm `--accept-cmd` — chọn theo quota (dưới bảng) |
 | Cần phán đoán ngoài văn bản: đọc số, chọn hướng, quyết nghiệp vụ | Claude |
-| Code, pipeline, logic nhiều bước, refactor | Codex |
+| Code chưa viết nổi spec/lệnh kiểm trước, refactor lớn chưa rõ hướng, sửa bug chưa rõ nguyên nhân | Codex |
+| Job cần `--workspace-cli on` hoặc `--sandbox-mode danger-full-access` | Codex (hai cờ này chỉ có ở Codex) |
 | Suy luận nhiều bước / sửa bug khó / thiết kế lớn mà muốn đỡ token Claude | Codex `--tier deep` hoặc `max` |
+
+Build có spec mà cả hai worker đều nhận được: `crew quota` rồi chọn bên còn nhiều hơn; ngang
+nhau thì **Anti**, để dành Codex cho việc còn mở. Một bên cạn (< 10%) thì bên kia nhận, kể cả
+việc code mà bình thường giao bên cạn — miễn viết nổi spec và lệnh kiểm. Đo 24/11: Anti
+`gemini-4-neon-high` làm đúng một thay đổi 6 file của chính crew theo spec, qua 28 ca test ẩn
+và toàn bộ bộ test (`routing-table.md` mục *Build có spec*).
+
+Job build giao đi (Anti hay Codex) **luôn** khai `--accept-cmd` khi có lệnh kiểm: gate tự chạy
+lệnh, không tin dòng `Status:` worker tự khai. Lệnh chạm guard vai worker (test của chính
+crew) thì brief thêm `## Lệnh được cấp sẵn` (`references/dispatch-playbook.md`).
 
 `CLAUDE.md` của repo có bảng skill → worker thì bảng đó thắng bảng trên.
 
@@ -186,22 +198,23 @@ Chọn worker rồi gán `role`, bằng đúng một câu hỏi:
 | Chính worker — evidence của nó **là** deliverable được nghiệm thu | `owner` |
 | Claude — job chỉ là nguyên liệu cho thứ Claude viết | `assist` |
 
-`role` quyết cách **chấm** output, không quyết transport. **Transport mặc định là
-`headless` cho cả hai role.**
+`role` quyết cách **chấm** output, không quyết transport. **Mọi job chạy `headless`** —
+Codex lẫn Anti. `--transport app` / `--mode app` bị từ chối cho cả hai:
 
-**Codex chỉ chạy `headless`.** `crew add-job --worker codex --transport app` bị từ chối:
-Codex app không chat tiếp được, không xem live, không watchdog. Cần thread làm tiếp thì
-headless `--resume <conversationId>` (xem Bước 6).
+- **Codex:** app không chat tiếp được, không xem live, không watchdog.
+- **Anti (tắt từ 01/12/2026):** điều khoản Antigravity mục 6 chỉ cho chạy `agy` nguyên bản
+  qua giao diện được hỗ trợ (headless, ACP). Đường app đọc `csrf_token` của app và lái app
+  qua `agentapi` — ngoài phạm vi đó. `crew anti-env`, `crew anti-status` tắt theo.
 
-`app` chỉ còn cho **Anti**, chỉ trong 3 ca, và phải truyền `--note` nói ca nào:
+Ba ca trước đây giao Anti `app` giờ đi đường khác:
 
-1. Job Anti sẽ gặp **prompt permission cần người trả** — headless gặp prompt là
-   silent-fail (`SUCCESS` + `response` rỗng).
-2. **Việc mở/khám phá, chưa viết nổi acceptance trước.**
-3. **Cần thread resume làm tiếp buổi sau.**
+| Ca cũ | Giờ |
+| --- | --- |
+| Job sẽ gặp prompt permission cần người trả | Claude tự làm phần đó, hoặc Codex với cờ quyền ở Bước 6 |
+| Việc mở/khám phá, chưa viết nổi acceptance | Codex (bảng trên), hoặc Claude tự làm |
+| Cần thread làm tiếp buổi sau | Headless `--resume <conversationId>` (Bước 6) — Anti và Codex đều có |
 
-Job Anti `app` **không** trả output về stdout — đừng đặt một job assist vào `app`.
-Bảng đầy đủ và ví dụ hai chiều: `references/dispatch-playbook.md`.
+Run cũ có job `transport: "app"` vẫn đọc và collect được; chỉ không tạo hay bắn job app mới.
 
 Quá `MAX_JOBS` job thì dừng, báo user, không tự chạy tiếp.
 
@@ -221,12 +234,12 @@ hai job không bao giờ trùng file.
 | Cờ | Luật |
 | --- | --- |
 | `--role` | Bắt buộc, `owner` \| `assist` |
-| `--tier` | **Cách mặc định** chọn model cho Anti và Codex: `light\|standard\|deep\|code\|max\|claude\|claude-max`. Crew đổi ra tên `agy models` còn sống (Anti headless), bậc agentapi (Anti app), hoặc model + effort trong catalog Codex (Luna/Terra/Sol/Astra), ghi cả bậc lẫn model vào sổ. Bậc nào hợp loại việc nào: `references/routing-table.md` mục *Model*. `code`/`max` chỉ cho Codex; `claude`/`claude-max` chỉ cho Anti headless (model Claude chạy bằng quota Antigravity, không tốn token Claude) |
-| `--bump-from <seq>` | Job trước chưa đạt vì model yếu: nâng đúng 1 bậc từ bậc của job đó (`light→standard→deep`; Codex thêm `deep`/`code→max`), tự ghi note. Không dùng cùng `--tier` |
-| `--model` | Ép tay tên model (thắng `--tier`, ghi note). Bắt buộc với job Claude. Tên lấy từ `crew doctor`, **không** từ trí nhớ: tên cũ là job chết ngay lượt đầu. Anti `app` chỉ nhận `flash_lite\|flash\|pro\|inherit` |
+| `--tier` | **Cách mặc định** chọn model cho Anti và Codex: `light\|standard\|deep\|code\|max\|claude\|claude-max`. Crew đổi ra tên `agy models` còn sống (Anti), hoặc model + effort trong catalog Codex (Luna/Terra/Sol/Astra), ghi cả bậc lẫn model vào sổ. Bậc nào hợp loại việc nào: `references/routing-table.md` mục *Model*. `code`/`max` dùng cho Codex và Anti; `claude`/`claude-max` chỉ cho Anti (model Claude chạy bằng quota Antigravity, không tốn token Claude) |
+| `--bump-from <seq>` | Job trước chưa đạt vì model yếu: nâng đúng 1 bậc từ bậc của job đó (`light→standard→deep→max`, `code→deep→max`), tự ghi note. Không dùng cùng `--tier` |
+| `--model` | Ép tay tên model (thắng `--tier`, ghi note). Bắt buộc với job Claude. Tên lấy từ `crew doctor`, **không** từ trí nhớ: tên cũ là job chết ngay lượt đầu |
 | `--effort` | Ép tay mức Codex (`low\|medium\|high\|xhigh\|max\|ultra`), chỉ đè effort của `--tier`, model vẫn theo bậc |
-| `--transport app --note "..."` | Chỉ Anti, chỉ trong 3 ca ở Bước 3; thiếu `--note` là bị từ chối. Codex bị từ chối dù có `--note` |
 | `--allow <prefix>` | Job được ghi ngoài thư mục của run (lặp được). Control plane và file bảo vệ không khai được. **Khai đủ từ đầu**: hệ điều hành khoá đúng vùng này (sandbox ghi), ghi chỗ chưa khai là worker bị chặn, không còn "để collect bắt sau" |
+| `--accept-cmd "<lệnh>"` / `--accept-cwd <thư mục>` | Dùng cho job build có lệnh kiểm được (test, script): `crew collect` tự chạy lệnh này khi job đạt `PASS`. `--accept-cwd` tương đối so với workspace (không khai = workspace, phải đi cùng `--accept-cmd`); `--chain` tự chép sang các lát sau |
 
 Job Claude **không** có transport: không process nào được bắn, bạn tự làm.
 
@@ -290,9 +303,8 @@ không phải do worker. Soát đủ 9 dòng rồi mới bắn.
 Tối đa `MAX_PARALLEL` job cùng lúc — code ép, adapter thứ 4 bị từ chối ngay trước khi spawn.
 Slot của job quá hạn được nhả sau `timeoutMs` + 10 phút, nên adapter chết không khoá run.
 
-**Giãn các lệnh dispatch ra ít nhất 5 giây một cái. Đừng bắn cùng lúc.** Job Anti app báo fail
-ngay sau dispatch thì **đọc đĩa trước, đừng retry ngay**: worker có thể đã làm xong. Số đo
-và cách adapter tự chịu cuộc đua: `references/transport-va-resume.md`.
+**Giãn các lệnh dispatch ra ít nhất 5 giây một cái. Đừng bắn cùng lúc.** Số đo và cách
+adapter tự chịu cuộc đua: `references/transport-va-resume.md`.
 
 **Mọi job chạy nền — không có ngoại lệ.** Dùng Bash với `run_in_background: true`.
 Process exit thì harness tự gọi lại Claude, đó chính là tín hiệu "xong" — không cần
@@ -314,8 +326,7 @@ crew run codex --manifest "$MP" --job 2 --prompt-file {brief job 2} --timeout 15
 Bước 4, nên không lệch được. Truyền tay thì cờ tay thắng; chỉ làm vậy khi có lý do.
 Adapter tự đặt vai worker cho tiến trình con, không cần tiền tố env.
 
-**Job Anti `app` hoặc `--resume` (Anti hay Codex) → đọc `references/transport-va-resume.md`
-trước khi bắn.** Ngắn gọn: id lấy từ `conversationId` của job trước trong sổ; job resume
+**Job `--resume` (Anti hay Codex) → đọc `references/transport-va-resume.md` trước khi bắn.** Ngắn gọn: id lấy từ `conversationId` của job trước trong sổ; job resume
 là job mới (`add-job` mới, evidence mới); resume Anti không truyền `--model`. Resume Codex thì
 crew tự mang model/effort của thread theo (`codex exec resume` không giữ model, rơi về
 `config.toml`), nên `--model` đi cùng `--resume` được và không cần gõ tay.
@@ -345,7 +356,7 @@ cache và khoá `heavy`). Crew đặt `CREW_WRITE_SANDBOX` cho worker: công c�
 permission profile cũ (Chrome chết exit 134).
 Worker bị chặn thì stderr in `crew amend "$MP" --job N --allow <thư mục> --note "..."` rồi bắn lại
 kèm `--resume <thread>`; khai thêm chỉ khi việc thật sự cần chỗ đó. Stderr báo "chạy không có
-sandbox ghi" (tự thử không đạt, `danger-full-access`, Anti app, `writeSandbox: false`) thì job
+sandbox ghi" (tự thử không đạt, `danger-full-access`, `writeSandbox: false`) thì job
 chạy như cũ và collect đoán phạm vi theo giờ. Job Codex gọi công cụ MCP cũng bị đoán theo giờ (MCP
 nằm ngoài sandbox, sổ ghi `sandboxBypass`).
 
@@ -366,8 +377,8 @@ Dispatch nền nghĩa là **exit code chính là cái ping**, nên phải đọc
 mềm** (còn `max(5m, 15%)` trước timeout): tới đó mà chưa xong thì worker dừng, ghi `## Handoff`
 (`### Đã xong`, `### Đang dở`, `### Bước kế tiếp`, `### File đã đụng`) và `Status: CONTINUE`.
 Worker không tự dừng mà bị cắt ở hard timeout thì adapter **cứu một lượt** (≤ 3m, cùng
-thread, cùng quyền) để ghi handoff — Codex headless, Anti headless, Anti app (không áp cho
-phiên chat, không áp khi job bị giết vì im lặng). Sổ ghi `handoffRescue`. Lượt cứu cũng hỏng
+thread, cùng quyền) để ghi handoff — Codex và Anti headless (không áp khi job bị giết vì im
+lặng). Sổ ghi `handoffRescue`. Lượt cứu cũng hỏng
 thì job `failed` như cũ, `conversationId` vẫn ghi để resume tay. Codex headless đếm **giờ máy
 thức**: máy ngủ (gập nắp) không tính vào `--timeout`/giờ im, sidecar ghi `máy ngủ Ns`; lý do cắt
 có `(máy ngủ thêm Ns…)` là máy đã ngủ giữa job — resume, đừng đọc thành worker chậm.
@@ -402,14 +413,11 @@ khác, để bước collect không phải xử lý ngoại lệ.
 
 Job dự kiến trên 5 phút thì arm thêm một `Monitor`, filter **phải** bọc cả nhánh fail.
 Codex headless: lệnh ở `references/transport-va-resume.md` mục "Heartbeat cho job dài".
-**Anti app:** adapter ghi sự kiện `anti.watch` vào sidecar khi conversation im quá ngưỡng;
-arm Monitor ngay sau khi bắn (thay `{seq}`):
+Anti headless không có sidecar báo im; Monitor canh trạng thái job trong sổ (thay `{seq}`):
 
 ```bash
-Q={seq}; seen=0
-F="$(crew paths "$MP" --job $Q | awk -F'\t' '$1=="anti-watch"{print $2}')"
+Q={seq}
 while :; do
-  if [ -f "$F" ]; then n=$(wc -l < "$F"); [ "$n" -gt "$seen" ] && tail -n $((n-seen)) "$F" && seen=$n; fi
   st=$(node -e 'const j=require(process.argv[1]).jobs.find((x)=>x.seq==process.argv[2]);
     const late=j&&j.status==="running"&&Date.now()>Date.parse(j.startedAt)+j.timeoutMs+6e5;
     console.log(!j?"":late?"stale?":j.status)' "$MP" "$Q" 2>/dev/null)
@@ -419,19 +427,12 @@ while :; do
 done
 ```
 
-**Job Anti app treo thì làm gì:** `warn` (im 5 phút) thì liếc qua; `alert` (im 10 phút)
-thì mở conversation trong app Antigravity xem kẹt ở đâu, thường là prompt permission chờ
-người bấm; `recovered` là có bước mới trở lại; `idle` (đã `done`, chưa evidence) thì đọc
-dòng "Ngủ quên" ở `references/transport-va-resume.md` **trước** khi nhắn worker. Adapter
-**không** tự dừng job. Quyết dừng thì gửi SIGTERM vào **đúng tiến trình node** (pattern
-rộng giết luôn shell bọc):
+**Dừng một job Anti:** gửi SIGTERM vào **đúng tiến trình node** của adapter (pattern rộng giết
+luôn shell bọc):
 `pkill -TERM -f '(^|/)node .*anti-run\.mjs.*/worker-anti-{seq}\.md'` — thêm tên thư mục run
-vào pattern khi có hơn một run đang chạy. Job thành `failed`, adapter exit 1, claim lại
-được ngay; conversation trong app có thể vẫn chạy. Job **headless** dùng đúng lệnh đó: adapter
-giết luôn `agy` và mọi lệnh nó sinh ra trước khi ghi `failed` — đừng `pkill agy` tay, và đừng
-SIGKILL adapter (SIGKILL không cho nó dọn).
-
-Lệnh dài hơn 5 phút: truyền cả `--quiet-warn`, `--quiet-alert` lớn hơn lệnh đó.
+vào pattern khi có hơn một run đang chạy. Adapter giết luôn `agy` và mọi lệnh nó sinh ra trước
+khi ghi `failed`, exit 1, claim lại được ngay — đừng `pkill agy` tay, và đừng SIGKILL adapter
+(SIGKILL không cho nó dọn).
 
 ## Bước 7 — Nghiệm thu
 
@@ -441,7 +442,7 @@ Worker tự nói xong **không được tính**. Chạy gate (`--dry-run` để 
 crew collect "$MP"
 ```
 
-Gate reconcile sổ theo evidence, phán từng job, kiểm trùng evidence và phạm vi ghi.
+Gate reconcile sổ theo evidence, phán từng job, kiểm trùng evidence và phạm vi ghi. Job có `--accept-cmd` và đang `PASS` thì gate tự chạy lệnh nghiệm thu (hạn mặc định 15m, đổi bằng `--accept-timeout`, bỏ `CREW_ROLE`/`MWG_CREW_ROLE`); job không có sandbox ghi thì ra `NEEDS_HUMAN` kèm lệnh nguyên văn — đọc kỹ rồi chạy lại với `--accept-run <seq>`.
 
 Gate ra exit 1 vì **runtime lệch evidence** hoặc **`EVIDENCE-ĐỔI`** (evidence bị ghi lại sau
 khi chấm; chép đúng dòng `--ack-runtime {seq}@{sha}` gate in) thì đọc evidence rồi nhận
@@ -506,7 +507,7 @@ Chỉ nhận `drop` qua chat; job chạy lại cùng seq thì câu bỏ cũ hế
 `answer` chỉ ghi được một lần, và lệnh ghi bị từ chối khi run còn job pending/running: nên
 `answer` **trước** khi `add-job` job resume. Còn `list` và `add --seq N --question "..."`
 (câu hỏi khác, không làm gate đỏ). `crew hold`, kể cả `list`, bị khoá với worker.
-**Trước khi trả `resume` hay `cover` job Anti app, hoặc khi gate in `HOLDS BỊ SỬA` → đọc
+**Khi gate in `HOLDS BỊ SỬA` → đọc
 `references/nghiem-thu-chi-tiet.md` mục hold.**
 
 ### Retry
@@ -566,7 +567,7 @@ Job fail vẫn tốn token, nên fail loudly ngay lần đầu, không retry mù
 - `references/cost-gate.md` — API tốn tiền, ngưỡng cứng chống đốt credit
 - `references/dispatch-playbook.md` — phân rã job, chọn worker, brief, input từ job list
 - `references/collect-contract.md` — nghiệm thu acceptance, report, ranh giới trách nhiệm
-- `references/transport-va-resume.md` — job `app`, resume, giãn dispatch, heartbeat, báo im của Anti app
+- `references/transport-va-resume.md` — resume, giãn dispatch, heartbeat (mục về transport app chỉ để đọc run cũ)
 - `references/quyen-han-worker.md` — `--workspace-cli`, `--sandbox-mode`, connector, `401`, kho credential
 - `references/nghiem-thu-chi-tiet.md` — verdict đầy đủ, phạm vi ghi, retry, reconcile, hold
 - `references/phoi-hop-owner.md` — `@agent`, resume, phiên chat, review

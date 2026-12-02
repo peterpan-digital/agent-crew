@@ -44,8 +44,8 @@ export function tierTable(names, overrides = {}, codexModels = []) {
       return "—";
     }
   };
+  // Không còn cột "anti app": transport app của Anti tắt từ 01/12/2026.
   return TIERS.map((tier) => `${tier.padEnd(10)} anti ${cell({ worker: "antigravity", tier, liveAgyModels: names })}` +
-    ` · anti app ${cell({ worker: "antigravity", transport: "app", tier })}` +
     ` · codex ${cell({ worker: "codex", tier, liveCodexModels: codexModels })}`);
 }
 
@@ -145,14 +145,9 @@ export async function doctor(argv, { cwd }) {
   if (workers.includes("codex")) try { codexModels = liveCodexModels(); } catch { /* bậc Codex in "—" */ }
   tierTable(agyNames, modelTiers, codexModels).forEach((row, i) => say(i ? "" : "tier", row));
 
-  // Anti app là ngoại lệ có tên, không phải điều kiện: báo, không tính là lỗi.
-  try {
-    const { resolveAntiEnv } = await import("../anti-env.mjs");
-    const env = resolveAntiEnv(workspace);
-    say("anti app", `app pid ${env.pid}`);
-  } catch (err) {
-    say("anti app", `không dùng được transport app: ${String(err.message).split("\n")[0]}`);
-  }
+  // Không dò app Antigravity nữa: bước dò đọc csrf_token khỏi argv của app, đúng thứ
+  // điều khoản mục 6 (01/12/2026) không cho phần mềm bên thứ ba cầm. Transport app đã tắt.
+  say("anti app", "tắt — Anti chỉ chạy headless (điều khoản Antigravity mục 6, 01/12/2026)");
 
   const shim = shimPath();
   const onPath = (process.env.PATH ?? "").split(delimiter).includes(dirname(shim));
