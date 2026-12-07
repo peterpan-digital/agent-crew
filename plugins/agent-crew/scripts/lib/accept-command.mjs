@@ -15,6 +15,7 @@ import { evidenceDigest } from "../crew-guards.mjs";
 import { readManifest } from "../crew-manifest.mjs";
 import { resolveEvidence } from "../crew-reconcile.mjs";
 import { ROLE_VARS } from "./crew-role.mjs";
+import { codeStateDigest } from "./accept-code-state.mjs";
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const MAX_TAIL_LINES = 20;
@@ -24,6 +25,58 @@ const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 };
 
 export const DEFAULT_ACCEPT_TIMEOUT = "15m";
 export const DEFAULT_ACCEPT_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Trạng thái sổ của job mà worker báo xong nhưng lệnh nghiệm thu exit khác 0 hoặc quá
+ * hạn. Evidence giữ nguyên lời worker (`reportedStatus` vẫn là `DONE`); chỉ sổ nói thật.
+ * Không thuộc nhóm "xong" ở đâu cả: collect chấm FAIL, digest không đếm là xong,
+ * adapter exit 3 (cần người đọc).
+ */
+export const ACCEPT_FAILED = "accept_failed";
+/** Trạng thái sổ được phép chạy lệnh nghiệm thu: worker báo DONE / DONE_WITH_CONCERNS. */
+export const ACCEPTABLE_STATUSES = new Set(["done", "done_with_concerns"]);
+
+/** Lệnh nghiệm thu coi là đạt khi exit 0 và không quá hạn. */
+export const acceptancePassed = (acceptance) => acceptance?.exitCode === 0 && !acceptance?.timedOut;
+
+/**
+ * Patch trạng thái sổ sau một lần chạy lệnh nghiệm thu: job "xong" mà lệnh hỏng thành
+ * `accept_failed`; job `accept_failed` mà lần chạy lại đạt thì về trạng thái worker đã báo.
+ */
+export function statusAfterAcceptance(job, acceptance) {
+  const passed = acceptancePassed(acceptance);
+  if (!passed && ACCEPTABLE_STATUSES.has(job?.status)) return { status: ACCEPT_FAILED };
+  if (passed && job?.status === ACCEPT_FAILED) {
+    return { status: job.reportedStatus === "DONE_WITH_CONCERNS" ? "done_with_concerns" : "done" };
+  }
+  return {};
+}
+
+/**
+ * Hạn của lệnh nghiệm thu khai lúc giao việc (`crew add-job --accept-timeout`). Lát của
+ * chuỗi không mang field này nên lấy của job gốc. Không khai thì 15 phút.
+ */
+export function jobAcceptTimeout(job, manifest) {
+  const root = job?.chainOf != null ? manifest?.jobs?.find((j) => j.seq === job.chainOf) : null;
+  return job?.acceptTimeout ?? root?.acceptTimeout ?? DEFAULT_ACCEPT_TIMEOUT;
+}
+
+/** Bản ghi `job.acceptance` — cùng một dạng dù adapter hay collect chạy lệnh. */
+export function acceptanceRecord(ran, { evidenceSha256, codeState, by }) {
+  return {
+    cmd: ran.cmd,
+    cwd: ran.cwd,
+    exitCode: ran.exitCode,
+    timedOut: ran.timedOut,
+    durationSec: ran.durationSec,
+    ranAt: ran.ranAt,
+    evidenceSha256,
+    // Dấu code trong vùng ghi của job lúc lệnh chạy xong (null: không đo được).
+    codeState: codeState ?? null,
+    by,
+    tail: ran.tail,
+  };
+}
 
 /** Đọc hạn thời gian kiểu Go ("90s", "10m", "1h", "1h30m"), không bị trần 30m của job. */
 export function parseAcceptTimeout(value) {
@@ -140,11 +193,17 @@ export function applyAcceptanceVerdict(row, acceptance, { timeoutLabel = null } 
     : `lệnh nghiệm thu exit ${acceptance.exitCode}`;
 }
 
-/** Khớp cache `job.acceptance` theo đúng bộ ba (cmd, cwd, evidenceSha256 lúc collect). */
-function cachedAcceptance(job, cwd, evidenceSha256) {
+/**
+ * Khớp cache `job.acceptance` theo (cmd, cwd, sha evidence) và dấu code trong vùng ghi
+ * của job. Đo được dấu code mà bản lưu không có (kết quả ghi trước khi có dấu) thì coi
+ * là lệch: chạy lại một lần cho có dấu. Không đo được (không phải repo, git lỗi) thì chỉ
+ * so phần còn lại như trước.
+ */
+function cachedAcceptance(job, cwd, evidenceSha256, codeState) {
   const prev = job.acceptance;
   if (!prev || typeof prev !== "object") return null;
   if (prev.cmd !== job.acceptCmd || prev.cwd !== cwd || prev.evidenceSha256 !== evidenceSha256) return null;
+  if (codeState && prev.codeState !== codeState) return null;
   return prev;
 }
 
@@ -162,20 +221,21 @@ export function applyCachedAcceptance(job, row, workspace) {
   const evidenceAbs = resolveEvidence(job, workspace);
   if (!evidenceAbs) return;
   const cwd = resolveAcceptCwd(workspace, job.acceptCwd);
-  const hit = cachedAcceptance(job, cwd, evidenceDigest(evidenceAbs));
+  const hit = cachedAcceptance(job, cwd, evidenceDigest(evidenceAbs), codeStateDigest(workspace, job.filesMayModify));
   if (hit) applyAcceptanceVerdict(row, hit);
 }
 
 /**
  * Đánh giá lệnh nghiệm thu cho một job đã ra `PASS`:
  *   1. Không có sandbox ghi và không có `--accept-run <seq>` → NEEDS_HUMAN, không chạy.
- *   2. Sổ đã có `job.acceptance` khớp (cmd, cwd, sha evidence lúc collect) → dùng lại.
- *   3. Còn lại → chạy `/bin/sh -c`, chấm, trả `acceptance` để collect lưu sổ (trừ `--dry-run`).
+ *   2. Sổ đã có `job.acceptance` khớp (cmd, cwd, sha evidence, dấu code) → dùng lại.
+ *   3. `--dry-run` → không chạy: NEEDS_HUMAN kèm "sẽ chạy: <lệnh>".
+ *   4. Còn lại → chạy `/bin/sh -c`, chấm, trả `acceptance` để collect lưu sổ.
  */
 export function evaluateJobAcceptance(
   job,
   row,
-  { workspace, acceptRunSet = new Set(), acceptTimeoutMs = DEFAULT_ACCEPT_TIMEOUT_MS, acceptTimeoutLabel = DEFAULT_ACCEPT_TIMEOUT, env = process.env },
+  { workspace, acceptRunSet = new Set(), acceptTimeoutMs = DEFAULT_ACCEPT_TIMEOUT_MS, acceptTimeoutLabel = DEFAULT_ACCEPT_TIMEOUT, dryRun = false, env = process.env },
 ) {
   if (row.verdict !== "PASS" || !job?.acceptCmd) return { ran: false, acceptance: null };
 
@@ -190,23 +250,26 @@ export function evaluateJobAcceptance(
   const currentSha = evidenceDigest(evidenceAbs);
   const cwd = resolveAcceptCwd(workspace, job.acceptCwd);
 
-  const hit = cachedAcceptance(job, cwd, currentSha);
+  const hit = cachedAcceptance(job, cwd, currentSha, codeStateDigest(workspace, job.filesMayModify));
   if (hit) {
     applyAcceptanceVerdict(row, hit);
     return { ran: false, acceptance: hit };
   }
 
+  // `--dry-run` là xem trước: lệnh nghiệm thu hay gọi cổng, API, sửa file tạm — chạy
+  // nó là có tác dụng thật. Chưa chạy thì chưa đạt, nên không được ra PASS.
+  if (dryRun) {
+    row.verdict = "NEEDS_HUMAN";
+    row.detail = `--dry-run: chưa chạy lệnh nghiệm thu, sẽ chạy: ${job.acceptCmd} — bỏ --dry-run để chạy`;
+    return { ran: false, acceptance: null };
+  }
+
   const ran = runAcceptanceCommand({ cmd: job.acceptCmd, cwd, timeoutMs: acceptTimeoutMs, env });
-  const acceptance = {
-    cmd: ran.cmd,
-    cwd: ran.cwd,
-    exitCode: ran.exitCode,
-    timedOut: ran.timedOut,
-    durationSec: ran.durationSec,
-    ranAt: ran.ranAt,
-    evidenceSha256: currentSha,
-    tail: ran.tail,
-  };
+  // Dấu code đo SAU khi lệnh chạy: lệnh tự sinh file trong vùng ghi thì lần collect sau
+  // vẫn khớp, không chạy lại mãi.
+  const acceptance = acceptanceRecord(ran, {
+    evidenceSha256: currentSha, codeState: codeStateDigest(workspace, job.filesMayModify), by: "collect",
+  });
   applyAcceptanceVerdict(row, acceptance, { timeoutLabel: acceptTimeoutLabel });
   return { ran: true, acceptance };
 }

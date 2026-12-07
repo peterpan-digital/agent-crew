@@ -3,7 +3,7 @@
  * Lệnh nghiệm thu (`--accept-cmd`) do `crew collect` tự chạy:
  *   - exit 0 / exit khác 0 / quá hạn (giết cả nhóm tiến trình);
  *   - dùng lại kết quả theo (cmd, cwd, sha evidence lúc collect), đổi evidence thì chạy lại;
- *   - `--dry-run` vẫn chạy và chấm nhưng không ghi vào sổ;
+ *   - `--dry-run` không chạy lệnh (in "sẽ chạy: <lệnh>"), vẫn dùng kết quả đã lưu;
  *   - job không sandbox ghi → NEEDS_HUMAN và không chạy, `--accept-run` thì chạy;
  *   - bỏ `CREW_ROLE` và `MWG_CREW_ROLE` khỏi env của lệnh;
  *   - `acceptCwd` và kiểm tra đầu vào ở `addJob`;
@@ -165,15 +165,19 @@ function tableRow(out, seq) {
   t.check("cache: evidence đổi → chạy lại (đếm = 2) và cập nhật sha", `${r3.exit}/${count()}/${sha3 !== sha1}`, "0/2/true");
 }
 
-// --- 5. --dry-run vẫn chạy và chấm, nhưng không ghi sổ -------------------------------------
+// --- 5. --dry-run không chạy lệnh: in "sẽ chạy", chưa chạy thì chưa đạt --------------------
+// Lệnh nghiệm thu có tác dụng thật (cổng, API, file tạm), nên xem trước không được chạy nó.
 {
   const scratch = mkdtempSync(join(tmpdir(), "accept-dry-"));
   const marker = join(scratch, "ran.txt");
   const { manifestPath } = newRun([{ acceptCmd: `echo ok > "${marker}"` }]);
   const r = cli(manifestPath, ["--dry-run"]);
-  t.check("--dry-run: vẫn chạy lệnh và exit 0", `${r.exit}/${existsSync(marker)}`, "0/true");
-  t.check("...bảng vẫn có ACCEPT OK", tableRow(r.out, 1).includes("ACCEPT OK"), true);
-  t.check("...nhưng không ghi job.acceptance vào manifest", readManifest(manifestPath).jobs[0].acceptance, undefined);
+  t.check("--dry-run: không chạy lệnh, exit 1 (chưa nghiệm thu)", `${r.exit}/${existsSync(marker)}`, "1/false");
+  t.check("...bảng ghi NEEDS_HUMAN kèm 'sẽ chạy: <lệnh>'",
+    tableRow(r.out, 1).includes("| NEEDS_HUMAN |") && tableRow(r.out, 1).includes(`sẽ chạy: echo ok > "${marker}"`), true);
+  t.check("...và không ghi job.acceptance vào manifest", readManifest(manifestPath).jobs[0].acceptance, undefined);
+  const real = cli(manifestPath);
+  t.check("bỏ --dry-run thì chạy và PASS", `${real.exit}/${existsSync(marker)}`, "0/true");
 }
 
 // --- 6. Job không sandbox → NEEDS_HUMAN và không chạy; --accept-run thì chạy ---------------
@@ -290,6 +294,8 @@ function tableRow(out, seq) {
 // --- 11. --chain chép acceptCmd/acceptCwd từ job gốc sang lát mới --------------------------
 {
   const ws = tmpWorkspace("accept-chain-");
+  // Lát cuối báo DONE thì adapter chạy lệnh nghiệm thu ngay ở `acceptCwd`, nên thư mục phải có thật.
+  mkdirSync(join(ws, "sub"), { recursive: true });
   const runDir = join(ws, ...RUN_REL.split("/"));
   const { manifestPath } = createRun({ runDir, runId: "chain-acc", task: "t", workspace: ws, depth: 0 });
   addJob(manifestPath, {

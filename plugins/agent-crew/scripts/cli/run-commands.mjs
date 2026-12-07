@@ -15,6 +15,7 @@ import { layoutOf, loadLayout, normalizeTask, runDirRel, usesTask } from "../lib
 import { isWorkerRole } from "../lib/crew-role.mjs";
 import { tierFields } from "./add-job-tier-flags.mjs";
 import { CODEX_EFFORT_CEILING, codexEffortOverCeiling } from "../lib/model-tiers.mjs";
+import { parseAcceptTimeout } from "../lib/accept-command.mjs";
 
 export class CliError extends Error {}
 
@@ -147,7 +148,7 @@ const SHORT = { antigravity: "anti", codex: "codex", claude: "claude" };
 export function addJobCli(argv, { cwd }) {
   try {
     const { pos, flags } = parseFlags(argv,
-      ["worker", "role", "title", "evidence", "model", "effort", "transport", "note", "allow", "tier", "bump-from", "accept-cmd", "accept-cwd"],
+      ["worker", "role", "title", "evidence", "model", "effort", "transport", "note", "allow", "tier", "bump-from", "accept-cmd", "accept-cwd", "accept-timeout"],
       { positional: 1, repeatable: ["allow"] });
     const manifestPath = resolve(cwd, pos[0]);
     const worker = WORKER_NAMES[flags.worker];
@@ -160,6 +161,11 @@ export function addJobCli(argv, { cwd }) {
     // Trần effort Codex chặn ngay lúc ghi sổ, không để tới lúc bắn mới biết.
     const overCeiling = worker === "codex" && effort ? codexEffortOverCeiling(effort) : null;
     if (overCeiling) throw new CliError(`${overCeiling} — truyền --effort ${CODEX_EFFORT_CEILING} hoặc thấp hơn`);
+    // Hạn lệnh nghiệm thu, dùng cả lúc job xong lẫn ở collect (collect `--accept-timeout` vẫn ghi đè).
+    if (flags["accept-timeout"] !== undefined) {
+      if (flags["accept-cmd"] === undefined) throw new CliError("--accept-timeout cần đi cùng --accept-cmd");
+      parseAcceptTimeout(flags["accept-timeout"]);
+    }
     const runRel = typeof m.runDir === "string" ? m.runDir : relative(m.workspace, dirname(manifestPath)).split(sep).join("/");
     const evidence = flags.evidence ?? `${runRel}/worker-${SHORT[worker]}-${m.jobs.length + 1}.md`;
     const job = addJob(manifestPath, {
@@ -172,6 +178,7 @@ export function addJobCli(argv, { cwd }) {
       ...(flags.allow ? { filesMayModify: flags.allow } : {}),
       ...(flags["accept-cmd"] !== undefined ? { acceptCmd: flags["accept-cmd"] } : {}),
       ...(flags["accept-cwd"] !== undefined ? { acceptCwd: flags["accept-cwd"] } : {}),
+      ...(flags["accept-timeout"] !== undefined ? { extra: { acceptTimeout: flags["accept-timeout"].trim() } } : {}),
     });
     for (const note of tiered.notes) appendNote(manifestPath, job.seq, note);
     process.stdout.write(`${job.seq}\t${job.evidence}\n`);

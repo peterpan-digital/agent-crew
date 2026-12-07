@@ -101,6 +101,7 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
   for (const m of manifests) {
     const label = runLabel(m);
     let flagged = false;
+    const accepted = (m.reports?.length ?? 0) > 0 || (m.lastCollect && m.lastCollect.exitCode === 0);
 
     for (const h of m.holds ?? []) {
       const due = h.status === "open" || (h.status === "deferred" && typeof h.until === "string" && h.until <= today);
@@ -119,6 +120,14 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
         flagged = true;
         continue;
       }
+      // Worker báo xong mà lệnh nghiệm thu không đạt. Run đã qua collect (exit 0 hoặc có
+      // report) thì người đọc đã xử job này (thay bằng job khác, chạy lại đạt), thôi nhắc.
+      if (j.status === "accept_failed") {
+        if (accepted) continue;
+        jobs.push(`! ${label} job ${Number(j.seq)} lệnh nghiệm thu không đạt (accept_failed) → sửa rồi chạy lại: crew collect <manifest>`);
+        flagged = true;
+        continue;
+      }
       if (j.status !== "pending" && j.status !== "running") continue;
       const since = Date.parse(j.startedAt ?? "") || Date.parse(m.createdAt ?? "") || 0;
       const late = !since || nowMs - since > staleAfter(j);
@@ -130,7 +139,6 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
 
     // Một run một dòng: đã có dấu hiệu rõ hơn thì không thêm "chưa nghiệm thu".
     const real = m.jobs.filter((j) => j.status !== "cancelled");
-    const accepted = (m.reports?.length ?? 0) > 0 || (m.lastCollect && m.lastCollect.exitCode === 0);
     if (!flagged && real.length && !accepted && String(m.createdAt ?? "").slice(0, 10) >= epoch) {
       const done = real.filter((j) => String(j.status).startsWith("done")).length;
       unaccepted.push(m.lastCollect

@@ -670,9 +670,11 @@ trùng evidence, kho credential, holds), tối đa 3 path mỗi loại và lện
 báo owner "mọi bước kiểm đều qua" trong khi run kẹt exit 2.
 
 **Lệnh nghiệm thu (`--accept-cmd`).** Job build khai lệnh kiểm lúc `add-job` (`--accept-cmd "node tests/run.mjs"`,
-`--accept-cwd <thư mục>`); job nào đạt `PASS` theo evidence thì collect tự chạy lệnh đó (`/bin/sh -c`, bỏ
-`CREW_ROLE`/`MWG_CREW_ROLE`, hạn 15m hoặc `--accept-timeout`) và ghi `acceptance` vào sổ, dùng lại khi
-evidence không đổi. Lệnh đỏ hay quá hạn là `FAIL`; job không có sandbox ghi thì `NEEDS_HUMAN` tới khi người
+`--accept-cwd <thư mục>`); job có sandbox ghi mà worker báo `DONE`/`DONE_WITH_CONCERNS` thì adapter chạy lệnh đó **ngay khi job xong**
+(`/bin/sh -c`, bỏ `CREW_ROLE`/`MWG_CREW_ROLE`, hạn của job `--accept-timeout`, mặc định 15m, tính riêng) và ghi
+`acceptance` vào sổ; lệnh hỏng thì sổ ghi `accept_failed`, adapter exit 3, và job `--chain` được một vòng tự sửa.
+Collect dùng lại kết quả khi evidence và dấu code trong vùng `--allow` không đổi, đổi thì chạy lại; `--dry-run` không
+chạy lệnh. Tắt phần chạy lúc job xong bằng `"acceptAtJobEnd": false` trong `crew.config.json`. Lệnh đỏ hay quá hạn là `FAIL`; job không có sandbox ghi thì `NEEDS_HUMAN` tới khi người
 đọc lệnh rồi `--accept-run <seq>`. Đo 24/11: hai job build cùng spec, gate cũ cho bản có test hỏng `PASS`
 (worker tự khai `DONE_WITH_CONCERNS`) và bản đúng `BLOCKED` — gate chỉ đọc dòng `Status:`.
 

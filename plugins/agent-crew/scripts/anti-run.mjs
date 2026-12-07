@@ -34,6 +34,7 @@ import { resolveAntiEnv } from "./anti-env.mjs";
 import { antiStatus } from "./anti-status.mjs";
 import { appendNote, holdsTamperPatch, readManifest, updateJob as updateJobSync } from "./crew-manifest.mjs";
 import { jobAcceptanceForBrief } from "./lib/accept-command.mjs";
+import { acceptAtJobEnd, isAcceptFailed } from "./lib/accept-at-job-end.mjs";
 import {
   DEFAULT_QUIET_ALERT_MS, DEFAULT_QUIET_WARN_MS, newestOwnMtime, progressVerdict,
 } from "./lib/progress-watch.mjs";
@@ -814,6 +815,7 @@ function needsHuman(result) {
     || result.status === "done_unverified"
     || result.status === "blocked"
     || result.status === "needs_context"
+    || isAcceptFailed(result)
     // Not a failure, but not done either: someone has to resume it.
     || result.status === "continue";
 }
@@ -1067,6 +1069,7 @@ export async function main(argv, { deps = {} } = {}) {
   }
 
   releaseSignals();
+  Object.assign(result, acceptAtJobEnd({ manifest: opts.manifest, job: opts.job, result, tag: "anti-run" }));
   // Recording the outcome is deliberately outside the try above: the job has
   // already finished by now, so a manifest write that fails must be reported as
   // a bookkeeping problem, never as a failed job.
@@ -1115,6 +1118,7 @@ export async function main(argv, { deps = {} } = {}) {
         usage: result.usage ?? null,
         evidenceBytes: result.evidenceBytes,
         evidenceSha256: result.evidenceSha256,
+        ...(result.acceptance ? { acceptance: result.acceptance } : {}),
         ...(result.quietMaxSec != null ? { quietMaxSec: result.quietMaxSec } : {}),
         ...credentialPatch(),
         // Compared against the fingerprint taken at claim. A worker has no

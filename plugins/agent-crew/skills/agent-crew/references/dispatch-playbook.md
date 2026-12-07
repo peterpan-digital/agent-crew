@@ -23,7 +23,9 @@ không phải dễ/khó:
   khi có mẫu; điểm yếu là suy luận mở, không phải tốc độ hay độ chính xác.
 - Phải đọc số rồi quyết hướng, hoặc viết report chính thức → **Claude**.
 - Build có spec rõ và lệnh kiểm chạy được → **Antigravity** hoặc **Codex** `--tier code` theo
-  quota, kèm `--accept-cmd` (`routing-table.md` mục *Build có spec*).
+  quota, kèm `--accept-cmd` (`routing-table.md` mục *Build có spec*). Lệnh nghiệm thu chạy ngay
+  khi job xong, bằng quyền của session giao việc; hai job song song cùng gọi cổng nặng thì tự bọc
+  trong `--accept-cmd "heavy -c '…'"` để hàng đợi của máy xếp lượt (crew không tự bọc).
 - Code chưa viết nổi spec trước, refactor lớn chưa rõ hướng, transform nhiều bước còn mở → **Codex**.
 
 ## Chọn `role`

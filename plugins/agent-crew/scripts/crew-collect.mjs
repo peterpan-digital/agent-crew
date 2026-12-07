@@ -28,7 +28,9 @@ import {
   DEFAULT_ACCEPT_TIMEOUT,
   applyCachedAcceptance,
   evaluateJobAcceptance,
+  jobAcceptTimeout,
   parseAcceptTimeout,
+  statusAfterAcceptance,
 } from "./lib/accept-command.mjs";
 
 /** Report language matches the rest of the gate's output, which is Vietnamese. */
@@ -391,10 +393,12 @@ function costGateReason(job, workspace) {
 export function collectRun(manifestPath, {
   workspace, graceMs, dryRun = false, now = Date.now(),
   notOurs = [], ackRuntime = [], replaced = [], reason = null,
-  acceptRun = [], acceptTimeout = DEFAULT_ACCEPT_TIMEOUT,
+  acceptRun = [], acceptTimeout = null,
 } = {}) {
-  const acceptTimeoutLabel = String(acceptTimeout).trim();
-  const acceptTimeoutMs = parseAcceptTimeout(acceptTimeoutLabel);
+  // `--accept-timeout` của lệnh collect thắng; không truyền thì mỗi job dùng hạn khai
+  // lúc giao việc (`crew add-job --accept-timeout`), mặc định 15 phút — cùng hạn adapter dùng.
+  const cliTimeoutLabel = acceptTimeout == null ? null : String(acceptTimeout).trim();
+  if (cliTimeoutLabel != null) parseAcceptTimeout(cliTimeoutLabel);
   const acceptRunSet = new Set(acceptRun.map((v) => {
     const seq = Number(v);
     if (!Number.isInteger(seq) || seq < 1) throw new Error(`--accept-run cần số seq, nhận "${v}"`);
@@ -452,11 +456,15 @@ export function collectRun(manifestPath, {
     if (row.verdict !== "PASS") continue;
     const job = manifest.jobs.find((j) => j.seq === row.seq);
     if (!job?.acceptCmd) continue;
+    let acceptTimeoutLabel = cliTimeoutLabel ?? jobAcceptTimeout(job, manifest);
+    let acceptTimeoutMs;
+    try { acceptTimeoutMs = parseAcceptTimeout(acceptTimeoutLabel); } catch { acceptTimeoutLabel = DEFAULT_ACCEPT_TIMEOUT; acceptTimeoutMs = parseAcceptTimeout(DEFAULT_ACCEPT_TIMEOUT); }
     const res = evaluateJobAcceptance(job, row, {
       workspace: ws,
       acceptRunSet,
       acceptTimeoutMs,
       acceptTimeoutLabel,
+      dryRun,
     });
     if (res.ran && res.acceptance) acceptanceUpdates.push({ seq: job.seq, acceptance: res.acceptance });
   }
@@ -471,7 +479,8 @@ export function collectRun(manifestPath, {
     updateManifest(abs, (m) => {
       for (const { seq, acceptance } of acceptanceUpdates) {
         const j = m.jobs.find((x) => x.seq === seq);
-        if (j) j.acceptance = acceptance;
+        // Sổ nói thật theo lần chạy mới nhất: hỏng → accept_failed, chạy lại đạt → về như worker báo.
+        if (j) Object.assign(j, { acceptance }, statusAfterAcceptance(j, acceptance));
       }
       return m;
     });
@@ -1237,8 +1246,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (!Number.isInteger(seq) || seq < 1) throw new Error(`--accept-run cần số seq, nhận "${v}"`);
       return seq;
     });
-    const acceptTimeout = opts.values.get("--accept-timeout") ?? DEFAULT_ACCEPT_TIMEOUT;
-    parseAcceptTimeout(acceptTimeout);
+    const acceptTimeout = opts.values.get("--accept-timeout") ?? null;
+    if (acceptTimeout != null) parseAcceptTimeout(acceptTimeout);
     if (opts.values.has("--abandon") && opts.lists.has("--replaced")) {
       // --abandon ghi trước khi gate chạy; đi chung thì một --replaced sai vẫn để lại job đã bỏ.
       throw new Error("--abandon và --replaced chạy riêng hai lệnh: --abandon trước, rồi collect lại với --replaced");

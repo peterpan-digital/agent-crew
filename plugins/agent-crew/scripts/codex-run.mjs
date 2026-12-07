@@ -34,6 +34,7 @@ import { isWorkerRole } from "./lib/crew-role.mjs";
 // the signal ever arrives.
 import { readManifest, updateJob as updateJobSync, holdsTamperPatch } from "./crew-manifest.mjs";
 import { jobAcceptanceForBrief } from "./lib/accept-command.mjs";
+import { acceptAtJobEnd, isAcceptFailed } from "./lib/accept-at-job-end.mjs";
 import {
   DEFAULT_TIMEOUT,
   GuardError,
@@ -1058,6 +1059,7 @@ export function needsHuman(result) {
     || result.status === "done_unverified"
     || result.status === "blocked"
     || result.status === "needs_context"
+    || isAcceptFailed(result)
     // Not a failure, but not done either: someone has to resume it.
     || result.status === "continue";
 }
@@ -1291,6 +1293,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
 
+  Object.assign(result, acceptAtJobEnd({ manifest: opts.manifest, job: opts.job, result, tag: "codex-run" }));
   // Outside the try above: the job is finished by now, so a failed manifest
   // write is a bookkeeping problem and must never read as a failed job.
   if (opts.manifest && opts.job) {
@@ -1330,6 +1333,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         touchedFiles: result.touchedFiles,
         evidenceBytes: result.evidenceBytes,
         evidenceSha256: result.evidenceSha256,
+        ...(result.acceptance ? { acceptance: result.acceptance } : {}),
         // Recorded so the collect step can find the log without guessing its name.
         stream: result.stream,
         lastMessage: result.lastMessage,
