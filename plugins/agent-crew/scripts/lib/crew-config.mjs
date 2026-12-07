@@ -29,7 +29,7 @@ import { CONFIG_NAME, LayoutError, assertRelPath, loadLayout, readConfigRaw } fr
 import { normalizeModelTiers } from "./model-tiers.mjs";
 import { withDefaultTriggers } from "./default-routing-triggers.mjs";
 import { expandProfileDir } from "./workspace-cli-profile.mjs";
-import { normalizeMaxConcurrent } from "./concurrent-jobs-gate.mjs";
+import { normalizeMaxConcurrent } from "./max-concurrent-config.mjs";
 
 export const DELEGATE_MODES = Object.freeze(["default", "aggressive"]);
 

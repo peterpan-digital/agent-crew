@@ -25,7 +25,8 @@ import { readManifest } from "../crew-manifest.mjs";
 import { listRuns, loadLayout } from "./crew-layout.mjs";
 import { stateDir } from "./state-file.mjs";
 
-export const DEFAULT_MAX_CONCURRENT = Object.freeze({ codex: 2, antigravity: 3 });
+export { DEFAULT_MAX_CONCURRENT, normalizeMaxConcurrent } from "./max-concurrent-config.mjs";
+import { DEFAULT_MAX_CONCURRENT } from "./max-concurrent-config.mjs";
 /** Exit của `crew run` khi đủ số job cùng lúc. Sổ không đổi, job vẫn `pending`. */
 export const CONCURRENCY_EXIT = 6;
 /** Vé sống chừng này: đủ cho adapter claim slot (ghi `running`) sau khi cổng cho bắn. */
@@ -36,20 +37,6 @@ const FALLBACK_SPAN_MS = 35 * 60_000;
 const LOCK_WAIT_MS = 3_000;
 const LOCK_STALE_MS = 15_000;
 const LOCK_POLL_MS = 15;
-
-/** Giá trị khoá `maxConcurrent` → `{ codex, antigravity }`; `fail(msg)` ném lỗi config. */
-export function normalizeMaxConcurrent(value, fail) {
-  if (value === undefined || value === null) return DEFAULT_MAX_CONCURRENT;
-  if (typeof value !== "object" || Array.isArray(value)) fail("maxConcurrent phải là { codex, antigravity }");
-  const extra = Object.keys(value).filter((k) => !(k in DEFAULT_MAX_CONCURRENT));
-  if (extra.length) fail(`maxConcurrent: khoá lạ ${extra.join(", ")} (nhận: codex, antigravity)`);
-  const out = { ...DEFAULT_MAX_CONCURRENT };
-  for (const [k, v] of Object.entries(value)) {
-    if (!Number.isInteger(v) || v < 0) fail(`maxConcurrent.${k} phải là số nguyên ≥ 0 (0 = không giới hạn), nhận ${JSON.stringify(v)}`);
-    out[k] = v;
-  }
-  return Object.freeze(out);
-}
 
 export const jobKey = (manifestPath, seq) => `${resolve(manifestPath)}#${Number(seq)}`;
 
