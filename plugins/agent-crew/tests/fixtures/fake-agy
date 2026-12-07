@@ -98,5 +98,16 @@ case "$FAKE_MODE" in
     fi
     sleep 120
     exit 0 ;;
+  slow_ok)
+    # Một job chạy FAKE_SLEEP_SEC giây rồi xong sạch: đủ lâu để bộ canh hạn mức đọc
+    # vài lần giữa job (anti-quota-watch).
+    sleep "${FAKE_SLEEP_SEC:-1}"
+    printf 'xong\n\nStatus: DONE\nSummary: ok\n' > "$EV"
+    printf '{"status":"SUCCESS","response":"done","conversation_id":"%s","duration_seconds":1,"num_turns":1}\n' "$CONV"
+    exit 0 ;;
+  quota_exhausted)
+    # Hết hạn mức giữa job: agy thoát lỗi, chưa ghi evidence.
+    echo "error: RESOURCE_EXHAUSTED: quota exceeded for this model group" >&2
+    exit 1 ;;
   *) echo "fake-agy: unknown FAKE_MODE '$FAKE_MODE'" >&2; exit 99 ;;
 esac
