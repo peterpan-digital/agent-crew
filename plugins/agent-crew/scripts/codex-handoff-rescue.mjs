@@ -21,20 +21,33 @@ export { evidenceHasStatus };
 
 const KILL_GRACE_MS = 5_000;
 const DRAIN_MS = 2_000;
+/**
+ * Sau lệnh cắt, lượt cứu kết thúc chậm nhất sau chừng này dù tiến trình con không
+ * báo thoát (nhóm tiến trình kẹt, pipe bị cháu giữ). Đêm 30/11 người đọc sổ thấy
+ * lượt cứu "chạy 920 giây" với trần 180 giây; đó là máy ngủ (awakeSec/sleptSec giờ
+ * ghi rõ), nhưng một lượt cứu không được phép treo sau khi đã bị cắt.
+ */
+export const RESCUE_END_AFTER_KILL_MS = 10_000;
 
 /**
  * Chạy `codex <args>` với `prompt` trên stdin, ghi stream vào `stream` của job
  * gốc. Không bao giờ reject: lượt cứu hỏng thì job được chấm như chưa từng cứu.
- * → `{ran, ok, durationSec, killedFor?, usage?}`; `ok` = evidence giờ đọc ra CONTINUE.
+ * → `{ran, ok, durationSec, awakeSec, sleptSec, killedFor?, usage?}`; `ok` = evidence giờ
+ * đọc ra CONTINUE. `durationSec` là giờ tường; `awakeSec` + `sleptSec` tách phần máy ngủ
+ * để không ai đọc một giấc ngủ thành lượt cứu chạy quá trần.
+ * `spawnFn`/`endAfterKillMs` để test thay tiến trình con.
  */
-export function runHandoffRescue({ args, prompt, workspace, evidenceAbs, stream, hardMs, idleMs, now, sleepTickMs, seatbeltProfile = null, env = {} }) {
+export function runHandoffRescue({
+  args, prompt, workspace, evidenceAbs, stream, hardMs, idleMs, now, sleepTickMs, seatbeltProfile = null, env = {},
+  spawnFn = spawn, endAfterKillMs = RESCUE_END_AFTER_KILL_MS,
+}) {
   const started = Date.now();
   stream.note(`handoff rescue: resume thread để worker ghi handoff, tối đa ${Math.round(hardMs / 1000)}s`);
   return new Promise((resolveRescue) => {
     let child;
     try {
       // Job gốc chạy trong seatbelt của crew thì lượt cứu cũng vậy: cùng khoá ghi.
-      child = spawn(seatbeltProfile ? SEATBELT : "codex", seatbeltProfile ? ["-p", seatbeltProfile, "codex", ...args] : args, {
+      child = spawnFn(seatbeltProfile ? SEATBELT : "codex", seatbeltProfile ? ["-p", seatbeltProfile, "codex", ...args] : args, {
         cwd: workspace, env: workerEnv(env), stdio: ["pipe", "pipe", "pipe"], detached: true,
       });
     } catch (err) {
@@ -47,6 +60,7 @@ export function runHandoffRescue({ args, prompt, workspace, evidenceAbs, stream,
     let idle = null;
     let hard = null;
     let drain = null;
+    let giveUp = null;
     let residual = "";
     let usage = null;
 
@@ -59,18 +73,26 @@ export function runHandoffRescue({ args, prompt, workspace, evidenceAbs, stream,
       stream.note(`crew killed the handoff rescue: ${reason}`);
       signalGroup("SIGTERM");
       hard = setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS);
+      giveUp = setTimeout(() => {
+        stream.note(`handoff rescue: tiến trình không báo thoát ${Math.round(endAfterKillMs / 1000)}s sau lệnh cắt — kết thúc lượt cứu`);
+        end();
+      }, endAfterKillMs);
     };
     const end = () => {
       if (done) return;
       done = true;
-      for (const t of [idle, hard, drain]) if (t) clearTimeout(t);
+      for (const t of [idle, hard, drain, giveUp]) if (t) clearTimeout(t);
       overall.clear();
       child.stdout.destroy();
       child.stderr.destroy();
       let ok = false;
       try { ok = existsSync(evidenceAbs) && readWorkerStatus(evidenceAbs).status === "continue"; } catch { /* unreadable = not rescued */ }
       stream.note(`handoff rescue ${ok ? "ghi được handoff" : "không ra Status: CONTINUE"}`);
-      resolveRescue({ ran: true, ok, durationSec: Math.round((Date.now() - started) / 1000), ...(killedFor ? { killedFor } : {}), ...(usage ? { usage } : {}) });
+      resolveRescue({
+        ran: true, ok, durationSec: Math.round((Date.now() - started) / 1000),
+        awakeSec: Math.round(clock.awakeMs() / 1000), sleptSec: Math.round(clock.sleptMs() / 1000),
+        ...(killedFor ? { killedFor } : {}), ...(usage ? { usage } : {}),
+      });
     };
     // Giờ máy thức như lượt chính (lib/awake-clock.mjs): 24/11 lượt cứu trần
     // 180s bị cắt sau 1044s vì máy ngủ 17 phút giữa chừng.

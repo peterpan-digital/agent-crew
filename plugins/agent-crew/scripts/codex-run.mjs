@@ -60,7 +60,8 @@ import {
   codexTurnUsage,
 } from "./crew-guards.mjs";
 import { evidenceHasStatus, runHandoffRescue } from "./codex-handoff-rescue.mjs";
-import { LIVENESS_RECHECK_MS, createLivenessProbe } from "./lib/codex-liveness.mjs";
+import { LIVENESS_RECHECK_MS, createLivenessProbe, isFirstResponse } from "./lib/codex-liveness.mjs";
+import { watchCodexQuota } from "./lib/codex-quota-watch.mjs";
 import { awakeDeadline, createAwakeClock, sleepNote, sleptSuffix } from "./lib/awake-clock.mjs";
 import { codexExitDetail, collectCodexError } from "./lib/codex-failure.mjs";
 import { MODEL_UNAVAILABLE, markUnavailable, unavailableModels } from "./lib/codex-model-availability.mjs";
@@ -703,6 +704,8 @@ export async function codexRun(options) {
     // Only the job's own ceiling earns a handoff rescue. An idle kill means the
     // process was stuck, and a resumed turn on a stuck thread buys nothing.
     let timedOut = false;
+    let quotaStop = null;           // hạn mức xuống dưới dự trữ giữa job: cũng được lượt cứu handoff
+    let answered = false;           // đã có sự kiện nào ngoài thread.started/turn.started chưa
 
     const elapsed = () => Math.round((Date.now() - startedAt.getTime()) / 1000);
     const heartbeat = (note) => {
@@ -740,6 +743,7 @@ export async function codexRun(options) {
     const clearTimers = () => {
       for (const t of [idleTimer, drainTimer, hardTimer]) if (t) clearTimeout(t);
       overall?.clear();
+      quotaWatch?.stop(exited?.code === 0 ? null : streamError);
     };
 
     const finish = async () => {
@@ -757,13 +761,13 @@ export async function codexRun(options) {
       // same thread to write `## Handoff` + `Status: CONTINUE`. Never longer
       // than the job itself was allowed, never quieter than its own watchdog.
       let handoffRescue = null;
-      if (timedOut && threadId && !evidenceHasStatus(evidenceAbs)) {
+      if ((timedOut || quotaStop) && threadId && !evidenceHasStatus(evidenceAbs)) {
         handoffRescue = await runHandoffRescue({
           args: buildArgs({
             workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt, shellEnv: toolEnv, leanArgs: lean.args,
             lastMessagePath: join(logDir, `${base}.codex-handoff-last-message.txt`),
           }),
-          prompt: handoffRescuePrompt(relative(workspace, evidenceAbs).split(sep).join("/")),
+          prompt: handoffRescuePrompt(relative(workspace, evidenceAbs).split(sep).join("/"), quotaStop?.why),
           workspace,
           seatbeltProfile: outerProfile,
           env: toolEnv,
@@ -870,6 +874,7 @@ export async function codexRun(options) {
         exitCode: code,
         signal,
         killedFor,
+        quotaStop: quotaStop ?? undefined,
         handoffRescue: handoffRescue ?? undefined,
         stream: streamPath,
         streamBroken: stream.broken,
@@ -904,7 +909,7 @@ export async function codexRun(options) {
       if (killedFor || settled) return;
       // Máy vừa thức: onSleep đã dời mốc im và hẹn lại, đừng cắt theo giờ ngủ.
       if (clock.poll() > 0) return;
-      const verdict = await liveness.check({ silentMs: clock.now() - lastEventAt });
+      const verdict = await liveness.check({ silentMs: clock.now() - lastEventAt, answered });
       // An event may have arrived during the check: armIdle has already re-armed.
       if (killedFor || settled || clock.now() - lastEventAt < idleMs) return;
       const silentSec = Math.round((clock.now() - lastEventAt) / 1000);
@@ -936,6 +941,7 @@ export async function codexRun(options) {
       },
     });
     armIdle();
+    const quotaWatch = watchCodexQuota({ options, workspace, threadId: () => threadId, stream, onLow: (stop) => { quotaStop = stop; kill(stop.reason); } });
 
     child.stdout.on("data", (chunk) => {
       stream.write(chunk);
@@ -944,6 +950,7 @@ export async function codexRun(options) {
       events += parts.filter(Boolean).length;
       for (const line of parts) {
         collectFileChange(line, touched);
+        answered ||= isFirstResponse(line);
         // Ghi sổ ngay lúc thấy, không đợi cuối job: job chết giữa chừng vẫn phải
         // mang dấu "đã đi đường ngoài sandbox" cho collect.
         if (collectMcpCall(line, mcpCalls) && writeSandbox?.kind && options.manifest && options.job) {

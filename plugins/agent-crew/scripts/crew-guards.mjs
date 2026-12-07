@@ -588,10 +588,10 @@ export function handoffLine(softDeadline) {
  * Lượt cứu khi hết hard timeout mà evidence chưa có Status. Tự đủ nghĩa: job
  * dưới 10 phút chưa từng nhận dòng hạn mềm, nên không được dựa vào nó.
  */
-export function handoffRescuePrompt(evidenceRel) {
+export function handoffRescuePrompt(evidenceRel, why = "hết giờ") {
   // Đo 06/11 trên job Codex thật: không có câu nguồn, worker ghi tin này vào
   // `## Thay đổi từ owner`, và collect gắn BRIEF ĐỔI cho một việc owner không hề nói.
-  return "Tin từ crew (không phải owner): hết giờ. Không làm tiếp, không chạy lệnh nào khác."
+  return `Tin từ crew (không phải owner): ${why}. Không làm tiếp, không chạy lệnh nào khác.`
     + ` Ghi ngay vào ${evidenceRel} (giữ nguyên phần đã có) mục ${HANDOFF_SECTIONS},`
     + " rồi dòng cuối `Status: CONTINUE`. Không ghi tin này vào mục `## Thay đổi từ owner`.";
 }

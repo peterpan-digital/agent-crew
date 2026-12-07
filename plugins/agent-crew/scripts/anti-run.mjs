@@ -63,6 +63,7 @@ import {
   evidenceHasStatus,
 } from "./crew-guards.mjs";
 import { WORKER_ROLE_ENV } from "./lib/crew-role.mjs";
+import { watchAntiQuota } from "./lib/anti-quota-watch.mjs";
 import { loadCrewConfig } from "./lib/crew-config.mjs";
 import { SEATBELT, denialHint, planWriteSandbox, probeSeatbelt, sandboxDenials, sandboxToolEnv, seatbeltProfile } from "./lib/write-sandbox.mjs";
 
@@ -238,8 +239,10 @@ async function rescueHeadless({ workspace, evidenceAbs, conversationId, agyMode,
   };
 }
 
-async function runHeadless({ promptText, workspace, evidenceAbs, model, timeout, agyMode, resumeId, sandboxProfile = null, manifestPath = null, seq = null }) {
+async function runHeadless({ promptText, workspace, evidenceAbs, model, timeout, agyMode, resumeId, sandboxProfile = null, manifestPath = null, seq = null, quotaWatch = {} }) {
   const started = new Date();
+  // Hạn mức nhóm của job xuống dưới 5%: cảnh báo + đặt dấu, không cắt (lib/anti-quota-watch.mjs).
+  const watch = watchAntiQuota({ workspace, model, manifestPath, seq, ...quotaWatch });
   const proc = await spawnAgy({ promptText, workspace, model, timeout, agyMode, resumeId, sandboxProfile });
   let endedAt = new Date().toISOString();
 
@@ -290,6 +293,7 @@ async function runHeadless({ promptText, workspace, evidenceAbs, model, timeout,
     runtimeDetail = "agy returned SUCCESS with an empty response (silent failure);"
       + " a tool it needed was probably blocked -- check the brief and permissions";
   }
+  await watch.stop(runtimeDetail);
 
   // Measured 22/09, and the reason this is a check rather than a comment saying
   // "agy handles it": `agy --conversation <unknown-id>` prints
@@ -731,7 +735,7 @@ export async function antiRun(options, deps = {}) {
     return runHeadless({
       promptText, workspace, evidenceAbs, model: options.model, timeout,
       agyMode: options.agyMode, resumeId, sandboxProfile,
-      manifestPath: options.manifest ?? null, seq: options.job ? Number(options.job) : null,
+      manifestPath: options.manifest ?? null, seq: options.job ? Number(options.job) : null, quotaWatch: options.quotaWatch,
     });
   }
   if (mode === "app") {
