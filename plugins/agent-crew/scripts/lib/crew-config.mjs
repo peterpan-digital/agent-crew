@@ -142,7 +142,10 @@ export function loadCrewConfig(workspace) {
   // permission profile của chính Codex như trước 01/12/2026 (Chrome chết exit 134).
   const codexSandbox = raw.codexSandbox ?? "seatbelt";
   if (!["seatbelt", "permissions"].includes(codexSandbox)) fail(`codexSandbox phải là "seatbelt" | "permissions", nhận ${JSON.stringify(raw.codexSandbox)}`);
-  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox, codexSandbox });
+  // Công tắc chạy lệnh nghiệm thu ngay khi job xong (mặc định bật); false = chỉ collect chạy.
+  const acceptAtJobEnd = raw.acceptAtJobEnd ?? true;
+  if (typeof acceptAtJobEnd !== "boolean") fail(`acceptAtJobEnd phải là true | false, nhận ${JSON.stringify(raw.acceptAtJobEnd)}`);
+  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox, codexSandbox, acceptAtJobEnd });
 }
 
 /** Prompt có nhắc API tốn tiền nào không (so tên, không phân biệt hoa thường). */

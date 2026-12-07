@@ -9,7 +9,7 @@ Verdict cần đọc kỹ:
 
 | Verdict | Nghĩa | Xử |
 | --- | --- | --- |
-| `PASS` (cột ghi chú `ACCEPT OK`) | job có `--accept-cmd` và lệnh nghiệm thu exit 0 (dùng lại kết quả đã lưu khi `cmd`, `cwd` và sha256 evidence lúc collect không đổi) | đạt thật theo lệnh kiểm |
+| `PASS` (cột ghi chú `ACCEPT OK`) | job có `--accept-cmd` và lệnh nghiệm thu exit 0. Kết quả thường đã có từ lúc job xong (adapter chạy, `acceptance.by: adapter`); collect dùng lại khi `cmd`, `cwd`, sha256 evidence **và dấu code** (`acceptance.codeState`: cây HEAD + phần sửa + file mới trong vùng `--allow`, không khai vùng thì sha HEAD) không đổi, đổi thì chạy lại | đạt thật theo lệnh kiểm |
 | `PASS + WARN` | evidence đạt nhưng có chỗ ghi lỗi, hoặc **không ai bảo lãnh evidence** (manifest thiếu `exitCode`/`conversationId` → file không do runtime giao; chỉ hỏi với manifest version ≥ 2) | **đọc evidence bằng mắt** rồi mới kết luận — không cho đậu im lặng, cũng không đánh fail theo runtime |
 | `PASS + WARN` **kèm exit 1** | runtime (hoặc manifest) báo fail mà evidence phán DONE. Job vẫn đạt — evidence outrank runtime — nhưng run chưa được viết report khi chưa ai đọc | đọc evidence, rồi `--ack-runtime {seq} --reason "..."`. Không có `--reason` là bị từ chối |
 | `PASS + EVIDENCE-ĐỔI` **kèm exit 1** | evidence bị ghi lại sau khi adapter chấm xong (adapter lưu `evidenceSha256`, gate so lại). Bản đang đọc không phải bản đã chấm; có thể lật một job hỏng thành đạt | đọc bản hiện tại, rồi `--ack-runtime {seq}@{sha} --reason "..."` (gate in sẵn dòng này). Không ghim sha, hoặc file đã đổi lại từ lúc gate in, là bị từ chối; đổi tiếp sau ack là chặn lại. Phiên chat (`CHAT`) và job owner đã bỏ vẫn có thể dính cờ này: worker chat ghi evidence nhiều lần là bình thường, vẫn đọc rồi ack |
@@ -23,9 +23,9 @@ Verdict cần đọc kỹ:
 | `COVERED` | job `BLOCKED` vì `COST_GATE`, owner cho chạy tiếp và job cover đã `PASS` | tính như đạt; liếc evidence job cover nếu là Anti app (xem mục hold) |
 | `DEFERRED` | owner hoãn quyết định tới một ngày | **vẫn chặn**; tới ngày thì hỏi lại |
 | `REPLACED` | job `FAIL` có job sau cùng worker làm lại và `PASS`, người đọc đã ghi `--replaced {hỏng}={thay} --reason` | không chặn; report ghi câu lý do. Job thay hết `PASS` thì đỏ lại |
-| `FAIL` | adapter ghi `failed`, evidence rỗng/thiếu, hoặc lệnh nghiệm thu không đạt (ghi chú bắt đầu bằng `lệnh nghiệm thu exit <n>` kèm dòng output cuối không rỗng, hoặc `lệnh nghiệm thu quá hạn <dur>`) | đọc `failure` hoặc `job.acceptance.tail`; permission thì sửa brief, lý do khác retry tối đa 1 lần. Retry `PASS` thì `--replaced` (dưới bảng) |
+| `FAIL` | adapter ghi `failed`, evidence rỗng/thiếu, hoặc lệnh nghiệm thu không đạt (ghi chú bắt đầu bằng `lệnh nghiệm thu exit <n>` kèm dòng output cuối không rỗng, hoặc `lệnh nghiệm thu quá hạn <dur>`). Lệnh hỏng thì sổ ghi `status: accept_failed` (evidence vẫn `DONE`): adapter ghi lúc job xong, collect ghi khi tự chạy; chạy lại đạt thì sổ về `done` | đọc `failure` hoặc `job.acceptance.tail`; permission thì sửa brief, lý do khác retry tối đa 1 lần. `accept_failed`: sửa code (job mới `--resume` cùng thread) rồi collect lại — code trong vùng `--allow` đổi thì lệnh tự chạy lại. Retry `PASS` thì `--replaced` (dưới bảng) |
 | `BLOCKED` | evidence phán `BLOCKED` | có dòng `COST_GATE` thì xử bằng `crew hold`; không thì đọc evidence, xử nguyên nhân, chạy job mới làm lại rồi `--replaced` như job `FAIL` |
-| `NEEDS_HUMAN` | evidence phán `NEEDS_CONTEXT`, hoặc job có `--accept-cmd` nhưng **không có sandbox ghi** (`writeSandbox.kind` rỗng — worker đã có thể sửa lệnh trong sổ nên gate không tự chạy) | với `NEEDS_CONTEXT`: đọc evidence, bổ sung thứ worker thiếu vào brief rồi chạy lại; với lệnh nghiệm thu: đọc lệnh nguyên văn trong cột ghi chú, xác nhận an toàn rồi chạy lại với `--accept-run <seq>` |
+| `NEEDS_HUMAN` | evidence phán `NEEDS_CONTEXT`; hoặc job có `--accept-cmd` nhưng **không có sandbox ghi** (`writeSandbox.kind` rỗng — worker đã có thể sửa lệnh trong sổ nên cả adapter lẫn gate không tự chạy); hoặc `--dry-run` gặp lệnh nghiệm thu chưa có kết quả dùng lại được (ghi chú `sẽ chạy: <lệnh>`) | với `NEEDS_CONTEXT`: đọc evidence, bổ sung thứ worker thiếu vào brief rồi chạy lại; với lệnh nghiệm thu: đọc lệnh nguyên văn trong cột ghi chú, xác nhận an toàn rồi chạy lại với `--accept-run <seq>`; với `--dry-run`: bỏ `--dry-run` để chạy |
 | `CONTINUE` | evidence phán `CONTINUE`: chưa xong, worker dừng ở hạn mềm hoặc qua lượt cứu handoff | **chặn**. Đọc `## Handoff`, rồi `crew add-job` job mới cùng worker và `crew run <worker> --resume <conversationId của job đó>` (brief: "tiếp việc job N, handoff ở <evidence>"). Không phải `FAIL`: đừng `--replaced` |
 | `CONTINUE + HANDOFF THIẾU` | phán `CONTINUE` mà evidence không có mục `## Handoff` | như trên, nhưng brief job làm tiếp phải tự nói việc còn lại — worker đã không ghi |
 | `CHAINED` | job `CONTINUE` mà một job sau trong run đã resume đúng thread (`resumedFrom` = `conversationId` của nó, không `resumeMismatch`) | không chặn; job làm tiếp tự chịu verdict của nó. Chỉ có `resumedFrom` sau khi job đó chạy, nên lúc nó còn `pending` thì dòng cũ vẫn `CONTINUE` |
@@ -314,7 +314,9 @@ Worker tự nói xong **không được tính**. Không tự kiểm bằng mắt
 
 Muốn xem nhanh job nào xong job nào treo mà **chưa** muốn ghi gì thì thêm `--dry-run`. Đó là
 toàn bộ "mode status" — không có script riêng, vì cả hai adapter đã tự cập nhật manifest ở cả
-nhánh xong và nhánh fail, nên không còn gì phải poll.
+nhánh xong và nhánh fail, nên không còn gì phải poll. `--dry-run` không chạy lệnh nghiệm thu
+(lệnh có tác dụng thật: cổng, API, file tạm): kết quả đã lưu thì vẫn dùng, chưa có thì dòng
+job ra `NEEDS_HUMAN` kèm "sẽ chạy: <lệnh>".
 
 ```bash
 crew collect "$MP" --dry-run

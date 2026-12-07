@@ -29,6 +29,7 @@ import { layoutOf } from "./crew-layout.mjs";
 import { checkHandoff } from "./handoff-check.mjs";
 import { sliceChangedFiles } from "./chain-slice-progress.mjs";
 import { QUOTA_EXIT } from "./worker-quota-verdict.mjs";
+import { queueAcceptFix } from "./accept-at-job-end.mjs";
 
 const CREW_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "crew.mjs");
 const SHORT = { antigravity: "anti", codex: "codex" };
@@ -76,7 +77,7 @@ const rel = (ws, p) => relative(ws, p).split(sep).join("/");
 const spanMs = (j) => (j.startedAt && j.endedAt ? Math.max(0, Date.parse(j.endedAt) - Date.parse(j.startedAt)) : 0);
 const exitForStatus = (j) => {
   if (j.status === "failed") return 1;
-  if (j.runtimeVerdict || ["blocked", "needs_context", "done_unverified", "continue"].includes(j.status)) return 3;
+  if (j.runtimeVerdict || ["blocked", "needs_context", "done_unverified", "continue", "accept_failed"].includes(j.status)) return 3;
   return 0;
 };
 
@@ -210,6 +211,7 @@ export async function runChain(workerArg, argv, { cwd }) {
         // Trước trạng thái: Codex chấm lát chạy nhầm thread là failed, nhưng lý do
         // người đọc cần là thread bị tách, không phải "worker hỏng".
         if (ran.resumeMismatch) return stop(3, "thread bị tách (resumeMismatch)");
+        if (queueAcceptFix({ manifestPath, rootSeq, failed: ran, maxSlices: opts.maxSlices, rootBrief: rootBriefRel })) continue;
         if (ran.status !== "continue") return stop(code, ran.status);
         if (code !== 3 && code !== 0) return stop(code, `lát ${k} ra continue nhưng adapter exit ${code}`);
         continue;

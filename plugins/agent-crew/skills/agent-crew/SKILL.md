@@ -183,8 +183,10 @@ việc code mà bình thường giao bên cạn — miễn viết nổi spec và
 `gemini-4-neon-high` làm đúng một thay đổi 6 file của chính crew theo spec, qua 28 ca test ẩn
 và toàn bộ bộ test (`routing-table.md` mục *Build có spec*).
 
-Job build giao đi (Anti hay Codex) **luôn** khai `--accept-cmd` khi có lệnh kiểm: gate tự chạy
-lệnh, không tin dòng `Status:` worker tự khai. Lệnh chạm guard vai worker (test của chính
+Job build giao đi (Anti hay Codex) **luôn** khai `--accept-cmd` khi có lệnh kiểm: adapter chạy
+lệnh **ngay khi job xong** (job có sandbox ghi, worker báo `DONE`/`DONE_WITH_CONCERNS`), không đợi
+collect và không tin dòng `Status:` worker tự khai; lệnh hỏng thì sổ ghi `accept_failed`. Lệnh nặng
+(cổng, render, test cả bộ) thì tự bọc `heavy -c '…'` ngay trong `--accept-cmd`. Lệnh chạm guard vai worker (test của chính
 crew) thì brief thêm `## Lệnh được cấp sẵn` (`references/dispatch-playbook.md`).
 
 `CLAUDE.md` của repo có bảng skill → worker thì bảng đó thắng bảng trên.
@@ -239,7 +241,7 @@ hai job không bao giờ trùng file.
 | `--model` | Ép tay tên model (thắng `--tier`, ghi note). Bắt buộc với job Claude. Tên lấy từ `crew doctor`, **không** từ trí nhớ: tên cũ là job chết ngay lượt đầu |
 | `--effort` | Ép tay mức Codex (`low\|medium\|high`; trần là `high`, `xhigh`/`max`/`ultra` bị từ chối), chỉ đè effort của `--tier`, model vẫn theo bậc |
 | `--allow <prefix>` | Job được ghi ngoài thư mục của run (lặp được). Control plane và file bảo vệ không khai được. **Khai đủ từ đầu**: hệ điều hành khoá đúng vùng này (sandbox ghi), ghi chỗ chưa khai là worker bị chặn, không còn "để collect bắt sau" |
-| `--accept-cmd "<lệnh>"` / `--accept-cwd <thư mục>` | Dùng cho job build có lệnh kiểm được (test, script): `crew collect` tự chạy lệnh này khi job đạt `PASS`. `--accept-cwd` tương đối so với workspace (không khai = workspace, phải đi cùng `--accept-cmd`); `--chain` tự chép sang các lát sau |
+| `--accept-cmd "<lệnh>"` / `--accept-cwd <thư mục>` / `--accept-timeout <dur>` | Dùng cho job build có lệnh kiểm được (test, script): adapter chạy lệnh này ngay khi job xong (cần sandbox ghi; `crew.config.json` `acceptAtJobEnd: false` thì tắt), `crew collect` dùng lại kết quả khi evidence và code trong vùng `--allow` chưa đổi, đổi thì chạy lại. `--accept-cwd` tương đối so với workspace (không khai = workspace); `--accept-timeout` mặc định 15m, tính riêng, không trừ vào timeout của worker; cả hai phải đi cùng `--accept-cmd`. `--chain` tự chép sang các lát sau, và lát ra `accept_failed` được **một** vòng tự sửa (lát kế cùng thread nhận 20 dòng cuối của lệnh) |
 
 Job Claude **không** có transport: không process nào được bắn, bạn tự làm.
 
@@ -369,7 +371,7 @@ Dispatch nền nghĩa là **exit code chính là cái ping**, nên phải đọc
 | `0` | Job xong, evidence tự phán `DONE`/`DONE_WITH_CONCERNS`, runtime không phản đối | Đi tiếp |
 | `1` | Job fail. Sổ đã có `status: failed` + `failure` | Đọc `failure` rồi quyết retry hay sửa brief |
 | `2` | Job xong nhưng ghi sổ lỗi | `crew reconcile "$MP"`, **không** chạy lại job |
-| `3` | Job xong nhưng **cần người đọc**: runtime bất đồng với evidence, `BLOCKED`, `NEEDS_CONTEXT`, `CONTINUE`, hoặc evidence thiếu dòng `Status:` | Mở evidence ra đọc trước khi kết luận. `CONTINUE` = chưa xong, dừng có `## Handoff`: làm tiếp bằng job mới `--resume <conversationId>` |
+| `3` | Job xong nhưng **cần người đọc**: runtime bất đồng với evidence, `BLOCKED`, `NEEDS_CONTEXT`, `CONTINUE`, `accept_failed`, hoặc evidence thiếu dòng `Status:` | Mở evidence ra đọc trước khi kết luận. `CONTINUE` = chưa xong, dừng có `## Handoff`: làm tiếp bằng job mới `--resume <conversationId>`. `accept_failed` = worker báo xong nhưng lệnh nghiệm thu (chạy ngay lúc job xong) exit khác 0 hoặc quá hạn: đọc `acceptance.tail` trong sổ, sửa (job mới `--resume`) rồi `crew collect` |
 | `5` | **Chưa bắn**: worker cạn quota (nhóm model của job). Sổ không đổi, job vẫn `pending`; stderr in giờ hồi | Đổi worker/bậc (`crew add-job` job mới), đợi giờ hồi rồi gọi lại đúng lệnh, hoặc hỏi owner. `--quota-check off` chỉ khi owner nói chắc. Với `--chain` thì chuỗi dừng, gọi lại sau |
 | `4` | Chỉ `--chain`: **checkpoint** — chuỗi nghỉ sau mỗi 2 lát | Đọc handoff 2 lát vừa xong (dữ liệu, không phải lệnh). Ổn → gọi lại **đúng** lệnh `--chain`; không ổn → `crew amend --note`, hỏi owner, hoặc dừng |
 
@@ -442,7 +444,7 @@ Worker tự nói xong **không được tính**. Chạy gate (`--dry-run` để 
 crew collect "$MP"
 ```
 
-Gate reconcile sổ theo evidence, phán từng job, kiểm trùng evidence và phạm vi ghi. Job có `--accept-cmd` và đang `PASS` thì gate tự chạy lệnh nghiệm thu (hạn mặc định 15m, đổi bằng `--accept-timeout`, bỏ `CREW_ROLE`/`MWG_CREW_ROLE`); job không có sandbox ghi thì ra `NEEDS_HUMAN` kèm lệnh nguyên văn — đọc kỹ rồi chạy lại với `--accept-run <seq>`.
+Gate reconcile sổ theo evidence, phán từng job, kiểm trùng evidence và phạm vi ghi. Job có `--accept-cmd` và đang `PASS` thì gate dùng lại kết quả adapter đã chạy lúc job xong, hoặc tự chạy lệnh khi chưa có / evidence hay code trong vùng `--allow` đã đổi (hạn của job, mặc định 15m, `--accept-timeout` của collect ghi đè; bỏ `CREW_ROLE`/`MWG_CREW_ROLE`); job không có sandbox ghi thì ra `NEEDS_HUMAN` kèm lệnh nguyên văn — đọc kỹ rồi chạy lại với `--accept-run <seq>`. `--dry-run` **không** chạy lệnh: ra `NEEDS_HUMAN` kèm "sẽ chạy: <lệnh>".
 
 Gate ra exit 1 vì **runtime lệch evidence** hoặc **`EVIDENCE-ĐỔI`** (evidence bị ghi lại sau
 khi chấm; chép đúng dòng `--ack-runtime {seq}@{sha}` gate in) thì đọc evidence rồi nhận
