@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { addJob, appendNote, createRun, readManifest, updateJob } from "../crew-manifest.mjs";
 import { resolveLogDir } from "../crew-guards.mjs";
 import { crewDigest } from "../lib/crew-digest.mjs";
+import { resumeOverThresholdWarning } from "../lib/fresh-thread.mjs";
 import { layoutOf, loadLayout, normalizeTask, runDirRel, usesTask } from "../lib/crew-layout.mjs";
 import { isWorkerRole } from "../lib/crew-role.mjs";
 import { tierFields } from "./add-job-tier-flags.mjs";
@@ -243,6 +244,9 @@ export function expandRunArgs(argv, { cwd }) {
   // Job resume chưa ghi model thì lấy của job cùng thread trong sổ.
   const resumeId = flagValue(argv, "resume");
   const codexResume = resumeId !== undefined && job.worker === "codex";
+  // Thread đã vượt ngưỡng ngữ cảnh: chỉ cảnh báo kèm cách mở thread mới (lib/fresh-thread.mjs).
+  const overWarning = codexResume ? resumeOverThresholdWarning({ manifest: m, manifestPath, resumeId }) : null;
+  if (overWarning) process.stderr.write(`${overWarning}\n`);
   if (resumeId === undefined || codexResume) {
     const origin = codexResume && !job.model
       ? m.jobs.find((j) => j.worker === "codex" && j.conversationId === resumeId && j.model)

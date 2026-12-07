@@ -14,7 +14,9 @@
  * qua chính `bin/crew.mjs`, nên SIGTERM vào đây chuyển xuống được lát đang chạy.
  *
  * Brief lát kế do dispatcher (chính file này) viết theo mẫu cố định, không chép
- * chữ của worker: handoff là dữ liệu, chỉ được trỏ tới.
+ * chữ của worker: handoff là dữ liệu, chỉ được trỏ tới. Ngoại lệ: lát vừa xong có
+ * ngữ cảnh đỉnh vượt `freshThreadTokens` thì lát kế mở thread mới, và brief chép
+ * nguyên brief gốc + mục `## Handoff` (ghi rõ là dữ liệu) — xem lib/fresh-thread.mjs.
  */
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -30,6 +32,7 @@ import { checkHandoff } from "./handoff-check.mjs";
 import { sliceChangedFiles } from "./chain-slice-progress.mjs";
 import { QUOTA_EXIT } from "./worker-quota-verdict.mjs";
 import { queueAcceptFix } from "./accept-at-job-end.mjs";
+import { freshThreadBrief, freshThreadThreshold, overThreshold } from "./fresh-thread.mjs";
 
 const CREW_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "crew.mjs");
 const SHORT = { antigravity: "anti", codex: "codex" };
@@ -198,7 +201,8 @@ export async function runChain(workerArg, argv, { cwd }) {
         const prev = slices.at(-2);
         if (prev && !prev.conversationId) return stop(3, `lát trước (job ${prev.seq}) không có conversationId để nối`);
         const args = ["--manifest", manifestPath, "--job", String(last.seq), "--timeout", `${timeoutSec}s`, ...opts.pass];
-        if (prev) args.push("--prompt-file", join(dirname(manifestPath), `brief-${SHORT[worker]}-${last.seq}.md`), "--resume", prev.conversationId);
+        // Lát mở thread mới (freshThreadFrom, xem lib/fresh-thread.mjs) không resume.
+        if (prev) args.push("--prompt-file", join(dirname(manifestPath), `brief-${SHORT[worker]}-${last.seq}.md`), ...(last.freshThreadFrom ? [] : ["--resume", prev.conversationId]));
         else args.push("--prompt-file", promptFile, ...(opts.resume ? ["--resume", opts.resume] : []));
         const code = await runSlice(workerArg, args, (c) => { child = c; });
         const ran = chainState(manifestPath, rootSeq).last;
@@ -257,9 +261,13 @@ export async function runChain(workerArg, argv, { cwd }) {
       } catch (err) {
         return stop(3, `không ghi được lát kế: ${err.message.split("\n")[0]}`);
       }
-      writeFileSync(join(dirname(manifestPath), `brief-${SHORT[worker]}-${next.seq}.md`),
-        sliceBrief({ rootSeq, slice: k + 1, prevEvidence: last.evidence, rootBrief: rootBriefRel, evidence: next.evidence }));
-      appendNote(manifestPath, rootSeq, `chuỗi: thêm lát ${k + 1} (job ${next.seq})`);
+      const threshold = freshThreadThreshold(ws);
+      const fresh = overThreshold(last, threshold);
+      if (fresh) updateJob(manifestPath, next.seq, { freshThreadFrom: last.conversationId });
+      writeFileSync(join(dirname(manifestPath), `brief-${SHORT[worker]}-${next.seq}.md`), fresh
+        ? freshThreadBrief({ rootSeq, slice: k + 1, rootBrief: rootBriefRel, rootBriefText: readFileSync(promptFile, "utf8"), prevEvidence: last.evidence, prevEvidenceText: text, evidence: next.evidence, peak: last.contextPeakTokens, threshold })
+        : sliceBrief({ rootSeq, slice: k + 1, prevEvidence: last.evidence, rootBrief: rootBriefRel, evidence: next.evidence }));
+      appendNote(manifestPath, rootSeq, `chuỗi: thêm lát ${k + 1} (job ${next.seq})${fresh ? `, thread mới: ngữ cảnh đỉnh ${last.contextPeakTokens} > ${threshold} token` : ""}`);
     }
   } catch (err) {
     process.stderr.write(`crew run --chain: ${err.message}\n`);

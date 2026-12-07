@@ -47,6 +47,21 @@ Hỏi từng lần dispatch thì mất luôn ý nghĩa tự động. Chặn bằ
 | `chain_jobs_per_run_max` | **16** | lát (`chainOf`) không tính vào `max_jobs_per_run`, nhưng run vẫn phải đọc được bằng mắt |
 | `min_job_size` | ~30s xử lý | dưới ngưỡng này thì gom job — overhead khởi động `agy` là 5.5s/lần |
 
+## Token mỗi job Codex: hồ sơ gọn và thread mới
+
+Hai cơ chế giảm token vào mà không phải chỉnh từng brief (chi tiết ở
+`transport-va-resume.md`, mục *Hồ sơ gọn cho Codex* và *Thread mới khi ngữ cảnh lớn*):
+
+| Ngưỡng | Giá trị | Căn cứ |
+| --- | --- | --- |
+| `codexLean` | **true** | lượt gọi đầu 56.982 → 28.649 token (đo 07/12/2026, codex-cli 0.164.0); tắt một job bằng `--codex-profile full` |
+| `freshThreadTokens` | **150.000** | lát `--chain` kế không resume thread có ngữ cảnh đỉnh trên ngưỡng; `--resume` tay thì cảnh báo |
+
+Sổ job ghi `leanProfile`, `firstCallInputTokens`, `contextPeakTokens` để đo lại sau: đích là
+trung vị token lượt đầu dưới 25.000 và không thread nào trên 200.000. Phần còn lại của
+lượt đầu (khoảng 28 nghìn) là `~/.codex/AGENTS.md`, hook đầu phiên của AgentKit, lời nhắc
+gốc và công cụ lõi của Codex: crew không tắt được từ cờ.
+
 ## Vì sao phải dùng ngưỡng thay vì đọc quota
 
 `agy --help` **không** expose subcommand `credits` (docs của Google có trang credits nhưng
