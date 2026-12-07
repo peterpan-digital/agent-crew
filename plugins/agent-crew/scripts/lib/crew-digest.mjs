@@ -34,6 +34,11 @@ const QUESTION_MAX = 120;
 const STALE_GRACE_MS = 10 * 60_000;
 const STALE_AFTER_MS = 35 * 60_000;
 
+/** Job ghi sổ mà chưa bắn quá ngần này thì không in từng dòng nữa: `crew gc` huỷ được. */
+export const UNFIRED_EXPIRE_MS = 24 * 3_600_000;
+/** Run chưa nghiệm thu / chưa report và job `continue` cũ hơn ngần này chỉ còn một dòng đếm. */
+export const OLD_AFTER_MS = 7 * 86_400_000;
+
 const staleAfter = (job) => (Number.isFinite(job.timeoutMs) && job.timeoutMs > 0 ? job.timeoutMs + STALE_GRACE_MS : STALE_AFTER_MS);
 const localDay = (d) => d.toLocaleDateString("sv-SE");
 
@@ -97,10 +102,14 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
   const holds = [];
   const jobs = [];
   const unaccepted = [];
+  // Gộp thành một dòng đếm mỗi loại: lịch sử cũ không được chiếm chỗ của việc mới.
+  const old = { unfired: 0, unaccepted: 0, continued: 0 };
 
   for (const m of manifests) {
     const label = runLabel(m);
     let flagged = false;
+    // Tuổi của sổ: lần ghi cuối, không phải ngày tạo; run còn được chạm tới thì chưa cũ.
+    const lastTouch = Date.parse(m.updatedAt ?? "") || Date.parse(m.createdAt ?? "") || 0;
     const accepted = (m.reports?.length ?? 0) > 0 || (m.lastCollect && m.lastCollect.exitCode === 0);
 
     for (const h of m.holds ?? []) {
@@ -116,6 +125,11 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
       if (j.status === "continue") {
         const resumed = j.conversationId && m.jobs.some((k) => k.seq > j.seq && k.resumedFrom === j.conversationId && !k.resumeMismatch);
         if (resumed) continue;
+        if (nowMs - lastTouch > OLD_AFTER_MS) {
+          old.continued += 1;
+          flagged = true;
+          continue;
+        }
         jobs.push(`> ${label} job ${Number(j.seq)} dừng có handoff (continue) → cần làm tiếp: job mới --resume ${/^[\w-]{1,80}$/.test(j.conversationId ?? "") ? j.conversationId : "<conversationId>"} (hoặc --chain)`);
         flagged = true;
         continue;
@@ -129,17 +143,27 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
         continue;
       }
       if (j.status !== "pending" && j.status !== "running") continue;
+      // Ghi sổ mà chưa từng bắn: không có tiến trình nào để "xem", nên không khuyên
+      // collect. Quá 24 giờ thì gộp một dòng và chỉ về `crew gc`.
+      if (j.status === "pending" && !j.startedAt) {
+        flagged = true;
+        if (nowMs - lastTouch > UNFIRED_EXPIRE_MS) old.unfired += 1;
+        else jobs.push(`· ${label} job ${Number(j.seq)} pending, ghi sổ chưa bắn`);
+        continue;
+      }
       const since = Date.parse(j.startedAt ?? "") || Date.parse(m.createdAt ?? "") || 0;
       const late = !since || nowMs - since > staleAfter(j);
       jobs.push(late
-        ? `! ${label} job ${Number(j.seq)} ${j.status} quá hạn → xem: crew collect <manifest> --dry-run`
+        ? `! ${label} job ${Number(j.seq)} ${j.status} quá hạn → xem: crew reconcile <manifest> --dry-run`
         : `· ${label} job ${Number(j.seq)} ${j.status}, đang trong hạn`);
       flagged = true;
     }
 
     // Một run một dòng: đã có dấu hiệu rõ hơn thì không thêm "chưa nghiệm thu".
     const real = m.jobs.filter((j) => j.status !== "cancelled");
-    if (!flagged && real.length && !accepted && String(m.createdAt ?? "").slice(0, 10) >= epoch) {
+    if (!flagged && real.length && !accepted && String(m.createdAt ?? "").slice(0, 10) >= epoch && nowMs - lastTouch > OLD_AFTER_MS) {
+      old.unaccepted += 1;
+    } else if (!flagged && real.length && !accepted && String(m.createdAt ?? "").slice(0, 10) >= epoch) {
       const done = real.filter((j) => String(j.status).startsWith("done")).length;
       unaccepted.push(m.lastCollect
         ? `· ${label} ${done}/${real.length} job xong · lần collect gần nhất exit ${Number(m.lastCollect.exitCode)}, chưa được report`
@@ -147,7 +171,11 @@ export function crewDigest(workspace, { now = new Date(), epoch = DIGEST_EPOCH, 
     }
   }
 
-  const items = [...holds, ...jobs, ...unaccepted];
+  const tail = [];
+  if (old.unfired) tail.push(`· ${old.unfired} job ghi sổ chưa bắn, quá 24 giờ → crew gc`);
+  if (old.unaccepted) tail.push(`· ${old.unaccepted} run chưa nghiệm thu hoặc chưa report, cũ hơn 7 ngày (chỉ đếm)`);
+  if (old.continued) tail.push(`· ${old.continued} job dừng có handoff (continue), cũ hơn 7 ngày (chỉ đếm)`);
+  const items = [...holds, ...jobs, ...unaccepted, ...tail];
   if (!items.length) return [];
 
   // Tiêu đề 2 dòng; dòng "…và N mục khác" chỉ chiếm chỗ khi thật sự cần.

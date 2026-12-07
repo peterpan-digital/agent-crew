@@ -105,9 +105,9 @@ t.check("DIGEST_EPOCH là ngày P1 lên", DIGEST_EPOCH, "2026-10-03");
   addRun(w, "260819-0010", { createdAt: "2026-08-19T08:00:00+07:00", jobs: [{ status: "pending", startedAt: null }] });
   addRun(w, "260905-1459", { createdAt: "2026-09-05T08:00:00+07:00", jobs: [{ status: "running", startedAt: "2026-09-05T08:00:00+07:00" }] });
   const out = digest(w).join("\n");
-  t.check("job pending cũ (không startedAt) lộ ra", /crew-260819-0010 job 1 pending.*quá hạn/.test(out), true);
+  t.check("job pending cũ không startedAt: gộp một dòng đếm, trỏ crew gc", /1 job ghi sổ chưa bắn, quá 24 giờ → crew gc/.test(out) && !out.includes("260819-0010"), true);
   t.check("job running cũ lộ ra", /crew-260905-1459 job 1 running.*quá hạn/.test(out), true);
-  t.check("...kèm đường xem", out.includes("crew collect"), true);
+  t.check("...kèm đường xem: reconcile --dry-run, không còn collect", out.includes("crew reconcile <manifest> --dry-run") && !out.includes("crew collect <manifest> --dry-run"), true);
 }
 {
   const w = ws();
@@ -150,6 +150,33 @@ t.check("DIGEST_EPOCH là ngày P1 lên", DIGEST_EPOCH, "2026-10-03");
   const out = digest(w);
   t.check("vừa đủ trần thì không có dòng 'và N mục khác'", out.some((l) => l.includes("mục khác")), false);
   t.check("...và không quá 15 dòng", out.length <= 15, true);
+}
+
+// ------------------------------------------- phase 5: sổ cũ gộp thành dòng đếm
+{
+  const w = ws();
+  // Job ghi sổ chưa bắn: trong 24 giờ in một dòng ngắn, quá 24 giờ gộp.
+  addRun(w, "fresh-unfired", { createdAt: "2026-10-05T08:00:00+07:00", jobs: [{ status: "pending", startedAt: null }] });
+  addRun(w, "old-unfired-a", { createdAt: "2026-10-01T08:00:00+07:00", jobs: [{ status: "pending", startedAt: null }, { status: "pending", startedAt: null }] });
+  addRun(w, "old-unfired-b", { createdAt: "2026-09-20T08:00:00+07:00", jobs: [{ status: "pending", startedAt: null }] });
+  const out = digest(w).join("\n");
+  t.check("job chưa bắn trong 24 giờ: một dòng riêng, không khuyên collect", /fresh-unfired job 1 pending, ghi sổ chưa bắn/.test(out) && !/collect/.test(out), true);
+  t.check("job chưa bắn quá 24 giờ: đếm đủ 3 job trong một dòng", /3 job ghi sổ chưa bắn, quá 24 giờ → crew gc/.test(out), true);
+  t.check("...không in tên run cũ", /old-unfired/.test(out), false);
+}
+{
+  const w = ws();
+  addRun(w, "old-unaccepted", { createdAt: "2026-09-20T08:00:00+07:00", jobs: [{}, {}] });
+  addRun(w, "new-unaccepted", { createdAt: "2026-10-04T08:00:00+07:00", jobs: [{}] });
+  addRun(w, "old-continue", { createdAt: "2026-09-20T08:00:00+07:00", jobs: [{ status: "continue", conversationId: "abc" }] });
+  addRun(w, "new-continue", { createdAt: "2026-10-04T08:00:00+07:00", jobs: [{ status: "continue", conversationId: "def" }] });
+  addRun(w, "old-hold", { createdAt: "2026-09-10T08:00:00+07:00", jobs: [{ status: "blocked" }], holds: [hold({ id: "hh" })] });
+  const out = digest(w, { epoch: "2026-01-01" }).join("\n");
+  t.check("run chưa nghiệm thu cũ hơn 7 ngày: chỉ còn dòng đếm", /1 run chưa nghiệm thu hoặc chưa report, cũ hơn 7 ngày/.test(out) && !out.includes("old-unaccepted"), true);
+  t.check("...run mới vẫn in từng dòng", out.includes("new-unaccepted"), true);
+  t.check("continue cũ hơn 7 ngày: dòng đếm; continue mới vẫn in", /1 job dừng có handoff \(continue\), cũ hơn 7 ngày/.test(out) && out.includes("new-continue") && !out.includes("old-continue"), true);
+  t.check("hold chờ owner luôn in đủ dù run cũ", /old-hold hh:/.test(out), true);
+  t.check("dòng đếm nằm sau mọi dòng riêng", out.indexOf("chỉ đếm") > out.indexOf("new-continue") && out.indexOf("chỉ đếm") > out.indexOf("old-hold"), true);
 }
 
 // --------------------------------------------------------------- lọc text không tin

@@ -126,7 +126,9 @@ function promptGate(payload, start) {
   const config = loadCrewConfig(ws);
   // Bộ đếm nhắc giữa lượt: mở lại ở mỗi việc mới (kể cả "làm hết luôn", gate im);
   // tin app tự chèn giữa chừng thì giữ bộ đếm của lượt đang chạy.
-  if (kind !== "injected") (config.delegate === "aggressive" ? startTurn : endTurn)(payload.session_id);
+  // Session con mà brief cấm giao việc: không đếm lượt, không nhắc giữa lượt.
+  const noDelegate = kind === "user" && forbidsDelegation(prompt);
+  if (kind !== "injected") (config.delegate === "aggressive" && !noDelegate ? startTurn : endTurn)(payload.session_id);
   const { branch, hits } = classify(prompt, config);
   if (branch === "none") return;
   const logPath = gateLogPath(config, ws);
@@ -136,7 +138,18 @@ function promptGate(payload, start) {
     // phần lớn là báo cáo trạng thái, bắt ghi thì log toàn `missing`.
     if ((branch === "delegate" || branch === "consider") && kind === "user") markPending(logPath, payload.session_id, branch);
   }
+  // Tin của session khác và tin app tự chèn: không phải việc mới của owner. Vẫn ghi log
+  // ở trên để đo, nhưng không chèn chữ vào ngữ cảnh (đo 30 ngày: 1.203/2.149 lần là tin session khác).
+  if (kind !== "user" || noDelegate) return;
   process.stdout.write(render(branch, hits));
+}
+
+/**
+ * Dòng dấu trong brief của session con: `crew: no-delegate` (một dòng riêng), hoặc biến
+ * môi trường `CREW_NO_DELEGATE=1` khi người mở session đặt được env.
+ */
+export function forbidsDelegation(prompt, env = process.env) {
+  return env.CREW_NO_DELEGATE === "1" || /^[ \t]*crew:[ \t]*no-delegate[ \t]*$/mi.test(String(prompt));
 }
 
 /**

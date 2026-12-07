@@ -79,16 +79,16 @@ function fire(prompt, { ws = WS, event = "UserPromptSubmit", env = {} } = {}) {
 {
   const AGG = repo("gate-agg-", { delegate: "aggressive", costGate: COST_GATE });
   const code = fire("refactor module parser cho gọn", { ws: AGG });
-  t.check("aggressive + 1 việc code → nhánh delegate", /giao việc chủ động/.test(code.stdout) && /default-code/.test(code.stdout), true);
-  t.check("...gợi ý Codex hoặc Anti --tier code và --chain", /Codex hoặc Anti \(`--tier code`/.test(code.stdout) && /`--chain`/.test(code.stdout), true);
+  t.check("aggressive + 1 việc code → nhánh delegate", /Định tuyến crew/.test(code.stdout) && /default-code/.test(code.stdout), true);
+  t.check("...nói Codex nhận việc còn mở, research cho Anti", /Codex nhận việc còn mở/.test(code.stdout) && /Anti \(`--tier standard`\)/.test(code.stdout), true);
   t.check("...nói Anti nhận build khi có lệnh kiểm --accept-cmd", /`--accept-cmd`/.test(code.stdout), true);
-  t.check("...có ngưỡng tự làm ~10 tool call / 3 file", /~10 lượt gọi tool/.test(code.stdout) && /3 file/.test(code.stdout), true);
+  t.check("...chữ hook delegate dưới 450 ký tự", code.stdout.length < 450, true);
   t.check("...vẫn nói rõ không phải lệnh", /không phải lệnh/.test(code.stdout), true);
   t.check("...không in tên script", /anti-run|codex-run|\.mjs/.test(code.stdout), false);
   t.check("không dấu cũng khớp (sua loi)", /default-code/.test(fire("sua loi dang nhap giup tao", { ws: AGG }).stdout), true);
   t.check("research → delegate, trỏ Anti --tier standard", /default-research/.test(fire("tìm hiểu giúp tao thư viện queue nào ổn", { ws: AGG }).stdout) && /--tier standard/.test(fire("tìm hiểu giúp tao thư viện queue nào ổn", { ws: AGG }).stdout), true);
   const plainAsk = fire("giải thích giúp tao chỗ này chạy sao", { ws: AGG }).stdout;
-  t.check("việc không khớp từ khoá vẫn được cân nhắc (không còn im)", /giao việc chủ động/.test(plainAsk) && !/khớp từ khoá/.test(plainAsk), true);
+  t.check("việc không khớp từ khoá vẫn được cân nhắc (không còn im)", /Định tuyến crew/.test(plainAsk) && !/khớp từ khoá/.test(plainAsk), true);
   t.check("costGate vẫn làm gate im", fire("research từ khoá bằng Ahrefs", { ws: AGG }).stdout.trim(), "");
   t.check("@codex vẫn thắng nhánh delegate", /chỉ định worker trực tiếp/.test(fire("@codex refactor module parser", { ws: AGG }).stdout), true);
   t.check("repo default: cùng prompt → im (không có trigger code)", fire("refactor module parser cho gọn", { ws: repo("gate-def-", { costGate: COST_GATE }) }).stdout.trim(), "");
@@ -101,7 +101,7 @@ function fire(prompt, { ws = WS, event = "UserPromptSubmit", env = {} } = {}) {
   const initWs = repo("gate-init-");
   const init = spawnSync(process.execPath, [CREW, "init", "--delegate", "aggressive"], { cwd: initWs, encoding: "utf8", env: cleanEnv() });
   t.check("crew init --delegate aggressive ghi khoá vào config", `${init.status}/${JSON.parse(readFileSync(join(initWs, "crew.config.json"), "utf8")).delegate}`, "0/aggressive");
-  t.check("...rồi gate bật luôn", /giao việc chủ động/.test(fire("viết test cho parser", { ws: initWs }).stdout), true);
+  t.check("...rồi gate bật luôn", /Định tuyến crew/.test(fire("viết test cho parser", { ws: initWs }).stdout), true);
   const doctor = spawnSync(process.execPath, [CREW, "doctor"], { cwd: initWs, encoding: "utf8", env: cleanEnv() });
   t.check("crew doctor in dòng delegate", /delegate\s+aggressive/.test(doctor.stdout), true);
 }

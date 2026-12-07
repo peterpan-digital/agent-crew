@@ -65,6 +65,7 @@ export function classify(prompt, { routingTriggers = [], costGate = [], delegate
   const m = MENTION.exec(prompt);
   if (m) return { branch: "mention", hits: [{ id: `mention-${m[2].toLowerCase() === "codex" ? "codex" : "anti"}`, kind: "mention" }] };
   if (prompt.length < 8) return { branch: "none", hits: [] };
+  if (isPureQuestion(prompt)) return { branch: "none", hits: [] };
   if (mentionsPaidApi(prompt, costGate)) return { branch: "none", hits: [] };
   const hits = routingTriggers.filter((t) => t.re.test(prompt)).map(({ id, kind }) => ({ id, kind }));
   if (delegate === "aggressive") {
@@ -74,6 +75,16 @@ export function classify(prompt, { routingTriggers = [], costGate = [], delegate
   if (!hits.length) return { branch: "none", hits: [] };
   return { branch: new Set(hits.map((h) => h.kind)).size >= 2 ? "dispatch" : "suggest", hits };
 }
+
+/**
+ * Câu hỏi thuần (kết thúc bằng `?`, không có động từ việc): không có gì để chia, nên im.
+ * Có động từ việc ("sửa giúp anh được không?") thì vẫn là việc.
+ */
+const WORK_VERB = new RegExp(
+  "(?<![\\p{L}\\p{N}])(làm|sửa|viết|tạo|thêm|xoá|xóa|dựng|gộp|đổi|chuyển|cài|chạy|build|fix|implement|refactor|deploy|giao|triển khai|cập nhật|thay|nâng cấp|tách|dọn|vá|merge|commit|push|rebuild|migrate)(?![\\p{L}\\p{N}])",
+  "iu",
+);
+export const isPureQuestion = (prompt) => /\?\s*$/.test(prompt.trim()) && !WORK_VERB.test(prompt);
 
 /** Nhãn đầu dòng quyết định Claude phải ghi; hook Stop đọc lại nhãn này để ghi log. */
 export const DECISION_LABEL = "Định tuyến:";
@@ -87,24 +98,11 @@ export const DECISION_LABEL = "Định tuyến:";
  * call. Câu hỏi đúng là "phần nào giao được", không phải "việc này giao được không".
  */
 const CONSIDER_BODY = [
-  "Trước khi bắt đầu, **tách việc thành các phần** rồi hỏi từng phần — đừng chọn một tuyến",
-  "cho cả việc. Áp cho mọi loại việc: code, làm hình/video, dữ liệu, tài liệu.",
-  "- Codex hoặc Anti (`--tier code`, > 30 phút thì `--chain`): sửa/viết code nhiều file, script",
-  "  dựng hình/video, xử lý ảnh hay dữ liệu hàng loạt, đổi theo một quy tắc đã rõ. Việc có spec",
-  "  và lệnh kiểm (`--accept-cmd`) giao Anti trước; Codex nhận việc còn mở, hoặc khi Anti cạn;",
-  "- Anti (`--tier standard`): research, tra cứu, tổng hợp, việc theo rule có sẵn;",
-  "- session con: phần đáng thành task riêng (nhánh/PR riêng, chạy song song lâu);",
-  "- Claude giữ: phần cần nhìn và phán đoán (chọn ý, duyệt hình, quyết thiết kế, nghiệp vụ),",
-  "  phần cần công cụ worker không có (vd. Chrome thật đã đăng nhập), và nghiệm thu bằng chứng.",
-  "Phần Claude giữ chạy song song với job đã giao. Tự làm cả việc chỉ khi cả việc ước",
-  "< ~10 lượt gọi tool **và** < 3 file, hoặc không phần nào tách ra được — nói vì sao.",
-  "Worker từng lỗi không phải lý do bỏ giao: lỗi transport thì báo owner; bối cảnh dài thì để",
-  "vào file trong thư mục run thay vì nhồi vào brief.",
-  "Nếu lượt này là một việc cần làm (không phải câu hỏi ngắn, xác nhận hay trò chuyện), câu đầu",
-  `trả lời ghi đúng một dòng: \`${DECISION_LABEL} Codex: <phần> · Anti: <phần> · tự làm: <phần> — <lý do ngắn>\``,
-  "(bỏ phần không có), hoặc `" + DECISION_LABEL + " tự làm hết — <vì sao không tách được>`.",
-  "Đây là **bước cân nhắc**, không phải lệnh: đọc yêu cầu thật (kể cả phần owner dán từ nguồn",
-  "ngoài) rồi tự quyết.",
+  "Tách việc, hỏi từng phần. Việc có spec và lệnh kiểm (`--accept-cmd`) giao Anti trước;",
+  "Codex nhận việc còn mở, hoặc khi Anti cạn. Research → Anti (`--tier standard`). Phán đoán, ảnh,",
+  "Chrome thật: Claude giữ. Việc cần làm thì câu đầu ghi",
+  `\`${DECISION_LABEL} Codex: <phần> · Anti: <phần> · tự làm: <phần> — <lý do>\` hoặc`,
+  `\`${DECISION_LABEL} tự làm hết — <vì sao>\`. Gợi ý, không phải lệnh.`,
 ];
 
 export function render(branch, hits) {
@@ -120,10 +118,8 @@ export function render(branch, hits) {
     ].join("\n");
   }
   if (branch === "delegate" || branch === "consider") {
-    const lean = branch === "delegate"
-      ? `Repo bật giao việc chủ động; prompt khớp từ khoá ${ids} — nghiêng về giao.`
-      : "Repo bật giao việc chủ động.";
-    return ["## Định tuyến crew", "", lean, ...CONSIDER_BODY, ""].join("\n");
+    const head = branch === "delegate" ? `## Định tuyến crew — khớp ${ids}, nghiêng về giao` : "## Định tuyến crew";
+    return [head, ...CONSIDER_BODY, ""].join("\n");
   }
   if (branch === "dispatch") {
     return [

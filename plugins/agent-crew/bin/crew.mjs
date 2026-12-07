@@ -49,6 +49,7 @@ const CLI_COMMANDS = {
   paths: { load: () => import("../scripts/cli/run-commands.mjs"), fn: "paths", help: "đường của một job: <manifest> --job N → evidence, brief, logs, anti-watch" },
   digest: { load: () => import("../scripts/cli/run-commands.mjs"), fn: "digest", help: "bảng crew còn dở của workspace này" },
   doctor: { load: () => import("../scripts/cli/setup.mjs"), fn: "doctor", help: "máy này chạy được gì: node, git, config, agy, codex, model còn sống" },
+  gc: { load: () => import("../scripts/cli/gc-command.mjs"), fn: "gc", help: "dọn sổ và đĩa; mặc định chỉ xem trước: [--apply] [--data-older-than 14d] [--workspace <đường>]" },
   quota: { load: () => import("../scripts/cli/quota-command.mjs"), fn: "quota", help: "quota còn lại của Codex/Anti, không tốn token [--worker anti|codex]" },
   init: { load: () => import("../scripts/cli/setup.mjs"), fn: "init", help: "chuẩn bị .crew/ trong repo này" },
   install: { load: () => import("../scripts/cli/setup.mjs"), fn: "install", help: "ghi shim ~/.local/bin/crew trỏ vào bản này" },
