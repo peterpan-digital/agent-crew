@@ -537,6 +537,27 @@ export const REPORT_LINE = "Owner bảo \"báo Claude\" hoặc \"xong\" → dừ
   + " không cần tìm cách nào khác. Đã ghi Status thì không làm tiếp, không sửa evidence nữa.";
 export const STATUS_LINE = "Dòng cuối evidence file phải là: Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT";
 /**
+ * Ba dòng dạy worker cách dừng khi thiếu thông tin. STATUS_LINE liệt kê
+ * `NEEDS_CONTEXT` mà không nói khi nào dùng: đo 07/12, 0/304 job dùng nó, trong
+ * khi 28/118 evidence đọc tay là job dừng vì cần một quyết định nhưng ghi dưới
+ * `BLOCKED` hoặc "xong có vướng", nên câu hỏi nằm trong file tới lúc có người
+ * collect. Tên mục `## Câu hỏi` cố định để collect in ra được.
+ */
+export const NEEDS_CONTEXT_LINE = "Brief thiếu, mâu thuẫn, hoặc có hai cách hiểu dẫn tới kết quả khác nhau → không đoán:"
+  + " dừng, ghi mục `## Câu hỏi` (mỗi câu một dòng, kèm lựa chọn nếu có) rồi dòng cuối `Status: NEEDS_CONTEXT`."
+  + " Thiếu quyền hay bị chặn thì vẫn là `BLOCKED`.";
+export const ASSUMPTIONS_LINE = "Điều brief không nói mà bạn tự chọn để đi tiếp → liệt kê ở mục `## Giả định`,"
+  + " mỗi dòng một điều và lý do. Không có thì ghi \"Không có\".";
+/**
+ * Lệnh nghiệm thu của job, nói cho worker biết trước. Collect chấm job bằng đúng
+ * lệnh này; worker không biết lệnh thì ghi `DONE` theo cảm giác rồi rớt ở collect.
+ * Không khai `acceptCwd` thì lệnh chạy ở gốc workspace (xem `resolveAcceptCwd`).
+ */
+export function acceptLine(acceptCmd, acceptCwd = null) {
+  return `Job này được nghiệm thu bằng lệnh: \`${acceptCmd}\` (chạy ở ${acceptCwd ? `\`${acceptCwd}\`` : "gốc workspace"}).`
+    + " Tự chạy lệnh đó trước khi ghi `Status: DONE`; lệnh chưa exit 0 thì không ghi `DONE`.";
+}
+/**
  * Bốn mục con của handoff. Cố định để collect kiểm được và để job sau (hay
  * chuỗi lát) đọc đúng chỗ mà không phải hiểu văn của worker.
  */
@@ -634,7 +655,7 @@ export function costGateLine(workspace) {
 export const WRITE_LOCK_LINE = "Vùng ghi ở trên được hệ điều hành khoá: ghi ra ngoài sẽ báo `Operation not permitted`."
   + " Việc thật cần ghi chỗ khác thì đừng tìm đường vòng: dừng, ghi `Status: BLOCKED` và nêu đường cần thêm.";
 
-export function appendWorkerContract(text, { evidenceAbs, workspace, unsandboxed = false, writeLocked = false, chat = false, mayModify = [], softDeadline = null }) {
+export function appendWorkerContract(text, { evidenceAbs, workspace, unsandboxed = false, writeLocked = false, chat = false, mayModify = [], softDeadline = null, acceptCmd = null, acceptCwd = null }) {
   const evidenceRel = evidenceAbs.startsWith(workspace + sep)
     ? evidenceAbs.slice(workspace.length + 1)
     : evidenceAbs;
@@ -657,6 +678,10 @@ export function appendWorkerContract(text, { evidenceAbs, workspace, unsandboxed
     OUTSIDE_BRIEF_LINE,
     // CHAT_LINE đã tự dặn "không có gì thì ghi Không có" cho cả 4 mục.
     ...(chat ? [] : [EMPTY_SECTION_LINE]),
+    // Sau EMPTY_SECTION_LINE: câu đó nói "hai mục trên", tức hai mục của owner.
+    // Phiên chat chờ owner trả lời ngay trong conversation nên không cần lối NEEDS_CONTEXT.
+    ...(chat ? [] : [NEEDS_CONTEXT_LINE, ASSUMPTIONS_LINE]),
+    ...(acceptCmd && !chat ? [acceptLine(acceptCmd, acceptCwd)] : []),
     // Phiên chat chờ owner, không chạy theo đồng hồ của job.
     ...(softDeadline && !chat ? [handoffLine(softDeadline)] : []),
   ];

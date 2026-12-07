@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evidenceDigest } from "../crew-guards.mjs";
+import { readManifest } from "../crew-manifest.mjs";
 import { resolveEvidence } from "../crew-reconcile.mjs";
 import { ROLE_VARS } from "./crew-role.mjs";
 
@@ -50,6 +51,21 @@ export function formatAcceptDuration(sec) {
 /** Thư mục chạy lệnh: `workspace` + `acceptCwd` (không khai thì dùng `workspace`). */
 export function resolveAcceptCwd(workspace, acceptCwd) {
   return acceptCwd ? resolve(workspace, acceptCwd) : resolve(workspace);
+}
+
+/**
+ * Lệnh nghiệm thu của một job trong sổ, ở dạng `appendWorkerContract` nhận. Adapter
+ * gọi lúc soạn brief; chạy không có sổ hoặc job không khai lệnh thì trả `{}`.
+ * Sổ không đọc được cũng trả `{}`: thiếu một dòng dặn không đáng làm hỏng lần bắn.
+ */
+export function jobAcceptanceForBrief({ manifest, job } = {}) {
+  if (!manifest || !job) return {};
+  try {
+    const found = readManifest(manifest).jobs.find((j) => j.seq === Number(job));
+    return found?.acceptCmd ? { acceptCmd: found.acceptCmd, acceptCwd: found.acceptCwd ?? null } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Dòng cuối không rỗng của tail (nhận cả mảng dòng lẫn chuỗi). */

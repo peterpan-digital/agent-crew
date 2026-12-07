@@ -33,6 +33,7 @@ import { isWorkerRole } from "./lib/crew-role.mjs";
 // with no chance to await, so the one write it needs has to be resolved before
 // the signal ever arrives.
 import { readManifest, updateJob as updateJobSync, holdsTamperPatch } from "./crew-manifest.mjs";
+import { jobAcceptanceForBrief } from "./lib/accept-command.mjs";
 import {
   DEFAULT_TIMEOUT,
   GuardError,
@@ -539,6 +540,7 @@ function prepareRun(options) {
     mayModify: jobFilesMayModify(options),
     // Tính từ lúc soạn brief, tức là ngay trước khi spawn: worker đọc giờ máy.
     softDeadline: softDeadlineAt(Date.now(), timeoutMs),
+    ...jobAcceptanceForBrief(options),
   });
 
   return { workspace, evidenceAbs, promptText, timeout, timeoutMs, effort, logDir, base, sandboxMode, resumeId, writeSandbox };

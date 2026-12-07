@@ -71,4 +71,7 @@ rồi chạy lại `--report` với tên file khác.
 
 Gate đỏ thì `--report` **không ghi file nào**. Nên report chỉ tồn tại cho run đã sạch. Job
 `BLOCKED / COST_GATE` phải được xử trước: hỏi user, được đồng ý mới dispatch lại. Job
-`NEEDS_CONTEXT` thì sửa brief rồi chạy lại — đừng viết report "xong" cho một run còn treo.
+`NEEDS_CONTEXT` là worker dừng vì brief thiếu hoặc có hai cách hiểu: gate in nguyên mục `## Câu hỏi`
+của evidence ngay dưới bảng (`## Câu hỏi — job N`). Trả lời từng câu (câu về gu, tiền hay ghi ra ngoài
+thì hỏi owner), sửa brief rồi chạy lại — đừng viết report "xong" cho một run còn treo. Job `PASS` thì
+đọc thêm mục `## Giả định` của evidence: đó là những điều worker tự chọn khi brief không nói.
