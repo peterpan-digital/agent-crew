@@ -7,7 +7,7 @@ Không phân theo "dễ / khó". Phân theo **rule/spec đã thành văn hay ch�
 | Điều kiện | Worker |
 | --- | --- |
 | Rule đã viết thành văn trong `SKILL.md`, chỉ cần thi hành đúng và nhanh | **Antigravity** |
-| Build có spec rõ và lệnh kiểm chạy được (`--accept-cmd`) | **Antigravity** hoặc **Codex** `--tier code`, chọn theo quota |
+| Build có spec rõ và lệnh kiểm chạy được (`--accept-cmd`) | **Antigravity** trước; **Codex** `--tier code` khi Anti cạn |
 | Cần phán đoán ngoài văn bản: đọc số, chọn hướng, quyết định nghiệp vụ | **Claude** |
 | Code chưa viết nổi spec trước, refactor lớn chưa rõ hướng, sửa bug chưa rõ nguyên nhân, job cần `--workspace-cli`/`danger-full-access` | **Codex** |
 
@@ -39,8 +39,10 @@ viết ra được **trước** khi bắn: spec nói rõ hành vi cần có, và
 (test, script so khớp) để khai `--accept-cmd`. Thiếu một trong hai thì vẫn Codex — điểm yếu
 của Anti là suy luận mở, và không có lệnh kiểm thì không ai bắt được chỗ nó đoán sai.
 
-Chọn bên nào: `crew quota`, bên còn nhiều quota hơn nhận; ngang nhau thì Anti (để Codex cho
-việc còn mở). Một bên cạn thì bên kia nhận. Mỗi job build khai `--accept-cmd`: gate tự chạy
+Chọn bên nào: việc có spec và lệnh kiểm (`--accept-cmd`) giao Anti trước; Codex nhận việc
+còn mở, hoặc khi Anti cạn (`crew quota`). Tối đa 2 job Codex cùng lúc trên cả workspace
+(`crew run` từ chối job thứ ba, exit 6). Đo 07/12 trên bậc `code`: Anti báo xong sạch 28/41
+job, Codex 9/90, token mỗi job gần bằng nhau. Mỗi job build khai `--accept-cmd`: gate tự chạy
 lệnh, nên worker tự khai `DONE` mà lệnh đỏ vẫn ra `FAIL`.
 
 Số đo (run `261123-2334`, `261124-0030`, n=1 mỗi ô):
