@@ -18,6 +18,13 @@
  *      MODEL_WAIT_MAX_MS: Codex tự cắt luồng model im quá 5 phút rồi thử lại
  *      (lần thử lại in event), nên im lâu hơn trần mà chỉ còn kết nối là treo.
  *
+ * Ngoại lệ đứng trước mọi tín hiệu: lượt chưa có phản hồi đầu tiên (chưa ra sự
+ * kiện nào ngoài `thread.started`/`turn.started`) sau FIRST_RESPONSE_MAX_MS giờ máy
+ * thức thì coi là chết. Đo 07/12 trên 57 lượt lúc máy thức: phản hồi đầu tới sau
+ * trung vị 6,8 giây, p90 19 giây, chậm nhất 99 giây; 5 phút gấp 3 lần ca chậm nhất.
+ * Trước đây lượt như vậy được chờ tới MODEL_WAIT_MAX_MS (10 phút). Lượt bị cắt vì
+ * lý do này không có lượt cứu handoff: thread chưa làm gì để bàn giao.
+ *
  * Server MCP cũng là con của Codex; lúc rảnh nó gần như không tốn CPU, nên
  * ngưỡng CPU_MIN_SEC lọc nó ra. Giới hạn đã biết: Codex treo mà vẫn nhận byte
  * keepalive từ đâu đó trông như còn sống; trần `--timeout` của job là chốt cuối.
@@ -30,6 +37,22 @@ import { execFileSync, spawn } from "node:child_process";
 export const LIVENESS_RECHECK_MS = 30_000;
 /** Chỉ còn kết nối mở (chờ model nghĩ) thì cho im tối đa chừng này. */
 export const MODEL_WAIT_MAX_MS = 10 * 60_000;
+/** Lượt chưa có phản hồi đầu tiên được im tối đa chừng này (giờ máy thức). */
+export const FIRST_RESPONSE_MAX_MS = 5 * 60_000;
+/** Sự kiện chỉ mở lượt, chưa phải phản hồi của model. */
+const OPENING_EVENTS = new Set(["thread.started", "turn.started"]);
+
+/** Một dòng stream có phải phản hồi đầu tiên (mọi sự kiện JSON trừ hai sự kiện mở lượt) không. */
+export function isFirstResponse(line) {
+  if (!line || !line.trim()) return false;
+  try {
+    const e = JSON.parse(line);
+    return Boolean(e && typeof e === "object" && e.type && !OPENING_EVENTS.has(e.type));
+  } catch {
+    return false;
+  }
+}
+
 /** CPU tăng từ ngần này trong cửa sổ đo mới tính là đang làm (server MCP rảnh tốn ~0). */
 export const CPU_MIN_SEC = 0.2;
 /** Cửa sổ đo CPU khi không có kết nối mạng (có kết nối thì cửa sổ là hai lần nettop). */
@@ -145,7 +168,8 @@ function readNettop() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Probe cho một job. `check({ silentMs })` → { alive, kind, reason }.
+ * Probe cho một job. `check({ silentMs, answered })` → { alive, kind, reason }.
+ * `answered === false` (lượt chưa có phản hồi đầu tiên) bật trần FIRST_RESPONSE_MAX_MS.
  * `deps` để test thay ps/lsof/nettop/đồng hồ chờ.
  */
 export function createLivenessProbe(rootPid, deps = {}) {
@@ -154,8 +178,12 @@ export function createLivenessProbe(rootPid, deps = {}) {
   const nettop = deps.nettop ?? readNettop;
   const wait = deps.wait ?? sleep;
   const modelWaitMaxMs = deps.modelWaitMaxMs ?? MODEL_WAIT_MAX_MS;
+  const firstResponseMaxMs = deps.firstResponseMaxMs ?? FIRST_RESPONSE_MAX_MS;
   return {
-    async check({ silentMs = 0 } = {}) {
+    async check({ silentMs = 0, answered } = {}) {
+      if (answered === false && silentMs >= firstResponseMaxMs) {
+        return { alive: false, kind: "no-first-response", reason: `không có phản hồi đầu tiên sau ${Math.round(silentMs / 1000)}s giờ máy thức (trần ${Math.round(firstResponseMaxMs / 60_000)} phút)` };
+      }
       try {
         const before = parsePs(ps());
         const pids = [rootPid, ...descendantsOf(rootPid, before)];
