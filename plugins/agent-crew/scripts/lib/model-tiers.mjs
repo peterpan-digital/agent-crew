@@ -25,6 +25,13 @@
  * .crew/runs/261107-0030): Luna nhẹ/rẻ, Terra cân bằng, Sol chủ lực cho code,
  * Astra đỉnh cho việc khó nhất. `ultra` (tự chia subagent) cố ý không vào bảng:
  * nó trùng việc chia job của chính crew và nhân token theo số subagent.
+ *
+ * Trần effort Codex là `high` (owner quyết 02/12): `high` đã đủ cho việc suy luận,
+ * `xhigh`/`max` tốn token mà không đáng. Nên `deep` là Sol `high` (trùng `code`),
+ * `max` là Astra `high` — bậc `max` khác `deep` ở dòng model, không ở effort.
+ * Trần áp ở mọi đường vào Codex: bảng bậc, `modelTiers`, `--effort` tay lúc
+ * add-job, và adapter lúc bắn (job không ghi effort được ép `high`, vì nếu để
+ * trống thì Codex lấy `model_reasoning_effort` trong ~/.codex/config.toml).
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -38,8 +45,22 @@ export const TIERS = Object.freeze(["light", "standard", "deep", "code", "max", 
 
 /** Bậc mà `agentapi` (Anti app) nhận. */
 export const APP_TIERS = Object.freeze(["flash_lite", "flash", "pro", "inherit"]);
-/** Mức Codex khai được trong `modelTiers` (ultra để ép tay bằng --effort, không vào bảng). */
-export const EFFORTS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
+/** Mức effort cao nhất crew cho Codex chạy, ở mọi đường (bảng bậc, modelTiers, --effort tay). */
+export const CODEX_EFFORT_CEILING = "high";
+/** Mọi mức Codex biết, thấp → cao; dùng để so với trần. */
+const CODEX_EFFORT_ORDER = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
+/** Mức Codex khai được trong `modelTiers`: từ low tới trần. */
+export const EFFORTS = Object.freeze(["low", "medium", CODEX_EFFORT_CEILING]);
+
+/**
+ * Lỗi (chuỗi) nếu effort Codex vượt trần, null nếu không vượt. Mức lạ trả null:
+ * kiểm mức lạ là việc của chỗ gọi (adapter có danh sách riêng).
+ */
+export function codexEffortOverCeiling(effort) {
+  const i = CODEX_EFFORT_ORDER.indexOf(effort);
+  if (i <= CODEX_EFFORT_ORDER.indexOf(CODEX_EFFORT_CEILING)) return null;
+  return `effort Codex "${effort}" vượt trần ${CODEX_EFFORT_CEILING} (owner đặt 02/12: high đã đủ, xhigh/max/ultra không dùng)`;
+}
 
 /**
  * `agy`: regex (chuỗi, neo ^...$) theo thứ tự ưu tiên; null = bậc không dành cho
@@ -65,9 +86,9 @@ const SOL = "^gpt-[\\d.]+-sol$";
 export const DEFAULT_TIER_MAP = Object.freeze({
   light: { agy: ["^gemini-[\\d.]+-hydrogen-low$", "^gemini-[\\d.]+-flash-lite$", "^gemini-[\\d.]+-flash-low$"], app: "flash_lite", codex: ["^gpt-[\\d.]+-luna$"], effort: "low" },
   standard: { agy: ["^gemini-[\\d.]+-hydrogen-medium$", "^gemini-[\\d.]+-flash-medium$"], app: "flash", codex: ["^gpt-[\\d.]+-terra$"], effort: "medium" },
-  deep: { agy: ["^gemini-[\\d.]+-neon-high$", "^gemini-[\\d.]+-pro-high$", "^gemini-[\\d.]+-pro$", "^gemini-[\\d.]+-flash-high$"], app: "pro", codex: [SOL], effort: "xhigh" },
+  deep: { agy: ["^gemini-[\\d.]+-neon-high$", "^gemini-[\\d.]+-pro-high$", "^gemini-[\\d.]+-pro$", "^gemini-[\\d.]+-flash-high$"], app: "pro", codex: [SOL], effort: "high" },
   code: { agy: ["^gemini-[\\d.]+-neon-medium$"], app: null, codex: [SOL], effort: "high" },
-  max: { agy: ["^gemini-[\\d.]+-carbon-high$", "^gemini-[\\d.]+-argon-high$", "^gemini-[\\d.]+-neon-xhigh$"], app: null, codex: ["^gpt-[\\d.]+-astra$"], effort: "max" },
+  max: { agy: ["^gemini-[\\d.]+-carbon-high$", "^gemini-[\\d.]+-argon-high$", "^gemini-[\\d.]+-neon-xhigh$"], app: null, codex: ["^gpt-[\\d.]+-astra$"], effort: "high" },
   claude: { agy: ["^claude-sonnet-[\\d-]+-medium$", "^claude-sonnet-[\\d-]+$"], app: null, codex: null, effort: null },
   "claude-max": { agy: ["^claude-opus-[\\d-]+-high$", "^claude-opus-[\\d-]+(-thinking)?$"], app: null, codex: null, effort: null },
 });

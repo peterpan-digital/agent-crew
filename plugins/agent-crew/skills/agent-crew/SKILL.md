@@ -237,7 +237,7 @@ hai job không bao giờ trùng file.
 | `--tier` | **Cách mặc định** chọn model cho Anti và Codex: `light\|standard\|deep\|code\|max\|claude\|claude-max`. Crew đổi ra tên `agy models` còn sống (Anti), hoặc model + effort trong catalog Codex (Luna/Terra/Sol/Astra), ghi cả bậc lẫn model vào sổ. Bậc nào hợp loại việc nào: `references/routing-table.md` mục *Model*. `code`/`max` dùng cho Codex và Anti; `claude`/`claude-max` chỉ cho Anti (model Claude chạy bằng quota Antigravity, không tốn token Claude) |
 | `--bump-from <seq>` | Job trước chưa đạt vì model yếu: nâng đúng 1 bậc từ bậc của job đó (`light→standard→deep→max`, `code→deep→max`), tự ghi note. Không dùng cùng `--tier` |
 | `--model` | Ép tay tên model (thắng `--tier`, ghi note). Bắt buộc với job Claude. Tên lấy từ `crew doctor`, **không** từ trí nhớ: tên cũ là job chết ngay lượt đầu |
-| `--effort` | Ép tay mức Codex (`low\|medium\|high\|xhigh\|max\|ultra`), chỉ đè effort của `--tier`, model vẫn theo bậc |
+| `--effort` | Ép tay mức Codex (`low\|medium\|high`; trần là `high`, `xhigh`/`max`/`ultra` bị từ chối), chỉ đè effort của `--tier`, model vẫn theo bậc |
 | `--allow <prefix>` | Job được ghi ngoài thư mục của run (lặp được). Control plane và file bảo vệ không khai được. **Khai đủ từ đầu**: hệ điều hành khoá đúng vùng này (sandbox ghi), ghi chỗ chưa khai là worker bị chặn, không còn "để collect bắt sau" |
 | `--accept-cmd "<lệnh>"` / `--accept-cwd <thư mục>` | Dùng cho job build có lệnh kiểm được (test, script): `crew collect` tự chạy lệnh này khi job đạt `PASS`. `--accept-cwd` tương đối so với workspace (không khai = workspace, phải đi cùng `--accept-cmd`); `--chain` tự chép sang các lát sau |
 

@@ -63,6 +63,7 @@ import { awakeDeadline, createAwakeClock, sleepNote, sleptSuffix } from "./lib/a
 import { codexExitDetail, collectCodexError } from "./lib/codex-failure.mjs";
 import { MODEL_UNAVAILABLE, markUnavailable, unavailableModels } from "./lib/codex-model-availability.mjs";
 import { loadCrewConfig } from "./lib/crew-config.mjs";
+import { CODEX_EFFORT_CEILING, codexEffortOverCeiling } from "./lib/model-tiers.mjs";
 import {
   SEATBELT, codexProfileArgs, codexSeatbeltProfile, denialHint, planWriteSandbox, probeCodexProfile, probeCodexSeatbelt, sandboxDenials,
   sandboxToolEnv,
@@ -457,10 +458,15 @@ function prepareRun(options) {
   const briefText = readPrompt(options);
   const timeout = options.timeout ?? DEFAULT_TIMEOUT;
   const timeoutMs = parseDuration(timeout); // validates against the 30m ceiling
-  const effort = options.effort ?? null;
-  if (effort && !EFFORTS.has(effort)) {
+  // No effort given would let codex fall back to `model_reasoning_effort` in
+  // ~/.codex/config.toml, which can sit above the crew ceiling (measured 02/12:
+  // xhigh). So an unset effort is pinned to the ceiling instead of left blank.
+  const effort = options.effort ?? CODEX_EFFORT_CEILING;
+  if (!EFFORTS.has(effort)) {
     throw new CodexRunError(`unknown effort "${effort}"`, `use one of: ${[...EFFORTS].join(", ")}`);
   }
+  const overCeiling = codexEffortOverCeiling(effort);
+  if (overCeiling) throw new CodexRunError(overCeiling, `use --effort ${CODEX_EFFORT_CEILING} or lower`);
 
   // Resolved here, beside the other validation, and deliberately before the
   // caller mints anything: this used to run after mintWorkspaceToken, so

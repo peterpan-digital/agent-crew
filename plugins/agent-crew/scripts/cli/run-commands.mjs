@@ -14,6 +14,7 @@ import { crewDigest } from "../lib/crew-digest.mjs";
 import { layoutOf, loadLayout, normalizeTask, runDirRel, usesTask } from "../lib/crew-layout.mjs";
 import { isWorkerRole } from "../lib/crew-role.mjs";
 import { tierFields } from "./add-job-tier-flags.mjs";
+import { CODEX_EFFORT_CEILING, codexEffortOverCeiling } from "../lib/model-tiers.mjs";
 
 export class CliError extends Error {}
 
@@ -156,6 +157,9 @@ export function addJobCli(argv, { cwd }) {
     const tiered = tierFields({ worker, flags, manifest: m });
     const model = flags.model ?? tiered.model;
     const effort = flags.effort ?? tiered.effort;
+    // Trần effort Codex chặn ngay lúc ghi sổ, không để tới lúc bắn mới biết.
+    const overCeiling = worker === "codex" && effort ? codexEffortOverCeiling(effort) : null;
+    if (overCeiling) throw new CliError(`${overCeiling} — truyền --effort ${CODEX_EFFORT_CEILING} hoặc thấp hơn`);
     const runRel = typeof m.runDir === "string" ? m.runDir : relative(m.workspace, dirname(manifestPath)).split(sep).join("/");
     const evidence = flags.evidence ?? `${runRel}/worker-${SHORT[worker]}-${m.jobs.length + 1}.md`;
     const job = addJob(manifestPath, {

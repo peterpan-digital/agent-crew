@@ -131,10 +131,12 @@ const plain = argvOf(plainEv);
   // The non-resume argv must be byte-identical: a reviewer has already caught
   // this adapter reordering argv once. Asserted against the literal shape so a
   // reordering cannot hide behind a same-length diff.
+  // A job with no --effort is pinned to the crew ceiling (high), so the effort
+  // `-c` sits just before the stdin marker instead of codex reading config.toml.
   const tokens = plain.split(" ");
   t.check("a plain job's argv is unchanged in shape",
-    [tokens[0], tokens[1], tokens[2], tokens[4], tokens[6], tokens[8], tokens[10], tokens[11], tokens[12]],
-    ["exec", "--json", "-C", "--sandbox", "-c", "-o", "--color", "never", "-"]);
+    [tokens[0], tokens[1], tokens[2], tokens[4], tokens[6], tokens[8], tokens[10], tokens[11], tokens[12], tokens[13], tokens[14]],
+    ["exec", "--json", "-C", "--sandbox", "-c", "-o", "--color", "never", "-c", "model_reasoning_effort=high", "-"]);
 }
 
 // --- the session id ---------------------------------------------------------

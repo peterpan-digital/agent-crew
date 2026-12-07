@@ -34,8 +34,8 @@ crew collect "$MP"
 `crew run --manifest --job` lấy `--evidence`, `--workspace`, `--mode`, `--model`,
 `--effort` từ sổ — đúng cái `add-job` đã ghi, nên không lệch được. Cờ truyền tay thắng.
 `add-job --tier light|standard|deep|code|max|claude|claude-max` đổi bậc ra tên `agy models`
-còn sống (Anti) hoặc model + effort trong catalog Codex (Luna low, Terra medium, Sol xhigh/high,
-Astra max); `--bump-from <seq>` nâng đúng 1 bậc từ job trước; `--model`/`--effort` tay vẫn thắng. `crew doctor` in mỗi bậc đang ra model nào.
+còn sống (Anti) hoặc model + effort trong catalog Codex (Luna low, Terra medium, Sol high,
+Astra high — trần effort Codex là `high`); `--bump-from <seq>` nâng đúng 1 bậc từ job trước; `--model`/`--effort` tay vẫn thắng. `crew doctor` in mỗi bậc đang ra model nào.
 
 Việc dài hơn trần 30m của một job: `crew run codex --manifest "$MP" --job N --prompt-file
 <brief> --chain --timeout 30m --budget 4h` — lát nào ra `Status: CONTINUE` (có `## Handoff`)
@@ -120,7 +120,7 @@ thư mục không phải git trước khi bắn job nào.
 | `routingTriggers` | Regex (không phân biệt hoa thường) trên prompt. Khớp ≥2 `kind` khác nhau → hook gợi ý chia việc; 1 `kind` → gợi ý một job. Trigger khớp tên trong `costGate` bị từ chối lúc nạp |
 | `routingLog` | Nơi hook ghi lượt bắn (`ts, branch, decision, from, triggers` — không bao giờ ghi prompt) và tuyến Claude chọn ở lượt đó (`decision: "turn", gate, routes, toolCalls`: `codex`/`anti`/`session`/`self`/`missing`/`no-task`; không có dòng mà dưới 3 lượt gọi tool là `no-task`, tool ghi sổ của app desktop `mcp__ccd_turn__*` không tính). `from` là nguồn prompt: `user` (owner gõ) hay `peer` (tin chéo từ session khác); chỉ lượt `user` mới bắt ghi dòng `Định tuyến:`, nên đếm tỉ lệ giao/tự làm phải lọc `from: "user"`. Không khai = không ghi, trừ repo aggressive dùng layout mặc định: ghi vào `.crew/logs/routing-gate.jsonl` |
 | `delegate` | `"default"` (mặc định) \| `"aggressive"`. Aggressive: mọi prompt đủ dài (≥25 ký tự, không phải lệnh slash) đều được chèn bước cân nhắc giao việc (code → Codex, research → Anti, task riêng → session con) — tách việc thành phần, hỏi phần nào giao được, áp cho mọi loại việc kể cả làm hình — kèm ngưỡng tự làm hết ~10 lượt tool / 3 file và dòng `Định tuyến:` bắt buộc; lượt tự làm vượt 40 tool call hoặc 3 file thì hook nhắc giữa lượt; khớp trigger thì nghiêng về giao. Worktree không có config thì theo repo chính; repo không khai `routingTriggers` thì dùng bộ mặc định `default-code`/`default-research` (`scripts/lib/default-routing-triggers.mjs`), trigger repo cùng `id` đè. Chỉ đổi lời gợi ý, không cấp quyền |
-| `modelTiers` | Ghi đè bảng bậc `--tier` theo bậc: `agy` (mảng regex neo `^...$` trên tên `agy models`), `app` (`flash_lite\|flash\|pro\|inherit`), `codex` (mảng regex neo trên slug catalog Codex), `effort` (`low\|medium\|high\|xhigh\|max`). Dùng khi nhà cung cấp đổi lược đặt tên. Không khai = bảng mặc định trong `scripts/lib/model-tiers.mjs` |
+| `modelTiers` | Ghi đè bảng bậc `--tier` theo bậc: `agy` (mảng regex neo `^...$` trên tên `agy models`), `app` (`flash_lite\|flash\|pro\|inherit`), `codex` (mảng regex neo trên slug catalog Codex), `effort` (`low\|medium\|high`, trần `high`). Dùng khi nhà cung cấp đổi lược đặt tên. Không khai = bảng mặc định trong `scripts/lib/model-tiers.mjs` |
 | `workspaceCliConfigDir` | Hồ sơ gws (`~/...` hoặc tuyệt đối) mà job `--workspace-cli on` mint token; cùng thư mục được đưa cho worker. Máy có nhiều hồ sơ `~/.config/gws*` thì nên khai. Job đè được bằng `crew run codex ... --workspace-profile <dir>` |
 | `workspaceCliAccount` | Email mong đợi của token. Adapter hỏi Google token thuộc ai sau khi mint; lệch hoặc không đọc được thì từ chối trước khi spawn |
 | `writeSandbox` | `true` (mặc định) / `false`. Tắt sandbox ghi cho mọi job của repo — chỉ khi job hợp lệ phải ghi rải rác mà không khai được `--allow`; khi tắt, collect đoán phạm vi theo giờ |
