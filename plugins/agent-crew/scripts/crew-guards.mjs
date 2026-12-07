@@ -526,7 +526,7 @@ export const EMPTY_SECTION_LINE = "Hai mục trên mà không có gì thì ghi �
  */
 export function scratchLine(evidenceRel) {
   const runDir = evidenceRel.split("/").slice(0, -1).join("/");
-  return `File nháp (script, HTML/JSON tải về, file tạm) để trong ${runDir}/data/ — không để ở root repo hay thư mục hiện tại.`;
+  return `File nháp (script, HTML/JSON tải về, file tạm) để trong ${runDir}/data/ — không để ở root repo hay thư mục hiện tại. File nháp lớn hơn 50 MB thì xoá trước khi kết thúc, trừ khi brief bảo giữ.`;
 }
 /**
  * Đo 07/10: owner bảo "báo Claude" trong một job thường thì worker không biết làm

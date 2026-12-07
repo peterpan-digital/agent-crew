@@ -93,6 +93,7 @@ Vì sao, và ngoại lệ dòng `COST_GATE` được in ra: `references/nghiem-t
 | `crew reconcile <manifest>` | Vá sổ từ evidence trên đĩa |
 | `crew session run-for\|latest` | Tìm run/conversation cũ để làm tiếp |
 | `crew digest` | Bảng crew còn dở của repo |
+| `crew gc [--apply] [--data-older-than 14d]` | Dọn sổ và đĩa. Mặc định chỉ in việc sẽ làm; `--apply` huỷ job ghi sổ chưa bắn quá 24 giờ và (kèm `--data-older-than`) xoá `data/` nháp của run cũ không còn việc dở — **không khôi phục được**, nên hỏi owner trước `--apply` |
 
 ```text
 MAX_PARALLEL = 3      # code ép, adapter thứ 4 bị từ chối
@@ -171,15 +172,15 @@ Tiêu chí duy nhất, theo `references/routing-table.md` — **không** phân t
 | Điều kiện | Worker |
 | --- | --- |
 | Rule đã thành văn trong một `SKILL.md`, chỉ cần thi hành đúng và nhanh | Antigravity |
-| Build có spec rõ **và** lệnh kiểm chạy được (test, script so khớp) | Anti hoặc Codex `--tier code`, kèm `--accept-cmd` — chọn theo quota (dưới bảng) |
+| Build có spec rõ **và** lệnh kiểm chạy được (test, script so khớp) | Anti trước, kèm `--accept-cmd`; Codex `--tier code` khi Anti cạn (dưới bảng) |
 | Cần phán đoán ngoài văn bản: đọc số, chọn hướng, quyết nghiệp vụ | Claude |
 | Code chưa viết nổi spec/lệnh kiểm trước, refactor lớn chưa rõ hướng, sửa bug chưa rõ nguyên nhân | Codex |
 | Job cần `--workspace-cli on` hoặc `--sandbox-mode danger-full-access` | Codex (hai cờ này chỉ có ở Codex) |
 | Suy luận nhiều bước / sửa bug khó / thiết kế lớn mà muốn đỡ token Claude | Codex `--tier deep` hoặc `max` |
 
-Build có spec mà cả hai worker đều nhận được: `crew quota` rồi chọn bên còn nhiều hơn; ngang
-nhau thì **Anti**, để dành Codex cho việc còn mở. Một bên cạn (< 10%) thì bên kia nhận, kể cả
-việc code mà bình thường giao bên cạn — miễn viết nổi spec và lệnh kiểm. Đo 24/11: Anti
+Build có spec và lệnh kiểm: giao **Anti trước**; Codex nhận việc còn mở, hoặc khi Anti cạn
+(`crew quota`; một bên cạn < 10% thì bên kia nhận, miễn viết nổi spec và lệnh kiểm). Tối đa 2 job
+Codex cùng lúc trên cả workspace (`crew run` từ chối job thứ ba, exit 6). Đo 24/11: Anti
 `gemini-4-neon-high` làm đúng một thay đổi 6 file của chính crew theo spec, qua 28 ca test ẩn
 và toàn bộ bộ test (`routing-table.md` mục *Build có spec*).
 

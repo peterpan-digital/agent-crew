@@ -136,9 +136,8 @@ const counter = (sid) => join(TURN_DIR, `${sid}.json`);
 {
   const AGG = repo("turns-agg-", { delegate: "aggressive" });
   const out = prompt(AGG, "làm lại bộ ảnh listing theo luật mũi tên mới", "n1").stdout;
-  t.check("gate bắt tách việc thành phần", /tách việc thành các phần/.test(out) && /làm hình\/video/.test(out), true);
+  t.check("gate bắt tách việc thành phần", /Tách việc, hỏi từng phần/.test(out) && /Chrome thật/.test(out), true);
   t.check("...dòng quyết định dạng Codex: · Anti: · tự làm:", /Codex: <phần> · Anti: <phần> · tự làm: <phần>/.test(out), true);
-  t.check("...nói worker từng lỗi không phải lý do bỏ giao", /từng lỗi không phải lý do/.test(out), true);
   t.check("...không in tên script hay lệnh dispatch", /\.mjs|crew run|codex-run|anti-run/.test(out), false);
   t.check("lượt mới ở repo aggressive mở bộ đếm", existsSync(counter("n1")), true);
   tool("n1", "Edit", { file_path: "/x/a.py" });

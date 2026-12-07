@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DECISION_LABEL } from "./routing-gate.mjs";
+import { lastTurnSummary } from "./routing-decision-log.mjs";
 
 /** Lần nhắc đầu: tự làm tới ngần này lượt gọi tool… */
 export const NUDGE_TOOL_CALLS = 40;
@@ -91,13 +92,33 @@ function message({ tools, files, nudges }) {
   ].join("\n");
 }
 
+/**
+ * Lượt này Claude đã ghi "Định tuyến: tự làm hết — <lý do>" thì đã trả lời đúng câu
+ * mà lời nhắc sắp hỏi, nên nhắc nữa chỉ là thêm chữ. Đọc từ transcript, cùng nguồn với
+ * log quyết định; chỉ gọi khi lời nhắc thật sự đến hạn (tối đa hai lần một lượt).
+ * Không có lý do sau dấu gạch thì không tính.
+ */
+export function declaredSelfOnly(transcriptPath) {
+  if (typeof transcriptPath !== "string" || !transcriptPath) return false;
+  try {
+    const { line } = lastTurnSummary(transcriptPath);
+    return typeof line === "string" && /tự\s*làm\s*hết\s*[—–-]\s*\S/i.test(line);
+  } catch {
+    return false;
+  }
+}
+
 /** Hook PostToolUse: payload → câu nhắc hoặc null. Không có bộ đếm thì thoát ngay. */
 export function onToolUse(payload) {
   const file = stateFile(payload?.session_id);
   if (!file || !existsSync(file)) return null;
   try {
     const state = JSON.parse(readFileSync(file, "utf8"));
-    const text = step(state, payload);
+    let text = step(state, payload);
+    if (text && declaredSelfOnly(payload.transcript_path)) {
+      state.nudges = 2;
+      text = null;
+    }
     writeFileSync(file, JSON.stringify(state), { mode: 0o600 });
     return text;
   } catch {
