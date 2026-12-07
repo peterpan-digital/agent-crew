@@ -33,6 +33,7 @@ import { basename, join, resolve } from "node:path";
 import { resolveAntiEnv } from "./anti-env.mjs";
 import { antiStatus } from "./anti-status.mjs";
 import { appendNote, holdsTamperPatch, readManifest, updateJob as updateJobSync } from "./crew-manifest.mjs";
+import { jobAcceptanceForBrief } from "./lib/accept-command.mjs";
 import {
   DEFAULT_QUIET_ALERT_MS, DEFAULT_QUIET_WARN_MS, newestOwnMtime, progressVerdict,
 } from "./lib/progress-watch.mjs";
@@ -700,6 +701,7 @@ export async function antiRun(options, deps = {}) {
     chat,
     mayModify: options.filesMayModify ?? [],
     softDeadline: softDeadlineAt(Date.now(), timeoutMs),
+    ...jobAcceptanceForBrief(options),
   });
 
   assertEvidenceAbsent(evidenceAbs);

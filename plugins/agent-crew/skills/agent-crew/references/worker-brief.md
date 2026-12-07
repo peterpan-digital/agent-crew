@@ -106,6 +106,11 @@ Không viết vào brief, adapter tự nối (`appendWorkerContract`): dòng ph�
 dòng "báo Claude = ghi evidence", và 2 mục evidence khi có:
 `## Thay đổi từ owner` (owner đổi mục tiêu/phạm vi trong conversation) và `## Ghi ngoài brief`
 (mọi thứ đã ghi mà brief gốc không giao, kể cả Sheet/CMS kèm URL/ID); mục trống ghi đúng "Không có".
+Adapter cũng tự nối **giao thức dừng khi thiếu thông tin**: brief thiếu, mâu thuẫn hoặc có hai cách
+hiểu ra kết quả khác nhau thì worker không đoán, ghi mục `## Câu hỏi` rồi `Status: NEEDS_CONTEXT`
+(thiếu quyền hay bị chặn vẫn là `BLOCKED`); điều worker tự chọn để đi tiếp thì ghi ở mục `## Giả định`.
+Job có `--accept-cmd` còn được nối **dòng lệnh nghiệm thu** (lệnh nguyên văn và thư mục chạy, dặn
+worker tự chạy trước khi ghi `DONE`) — **đừng** chép lệnh nghiệm thu vào brief thêm lần nữa.
 Job `--timeout` ≥ 10m còn được nối **dòng hạn mềm** (giờ máy HH:MM, cách dừng, 4 mục
 `## Handoff`, `Status: CONTINUE`) — **đừng** tự viết giờ hay luật dừng vào brief, hai bản
 lệch nhau thì worker chọn bừa. (Biến thể `--chat on` cũ chạy trên transport app của Anti, đã

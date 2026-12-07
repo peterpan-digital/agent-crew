@@ -171,6 +171,37 @@ export function hasSection(text, title) {
 }
 
 /**
+ * Các dòng có nội dung của một mục, nguyên văn. Cùng luật tìm tiêu đề và điểm
+ * dừng với `hasSection`; khác ở chỗ trả chữ ra để in. Dùng cho `## Câu hỏi` của
+ * job `NEEDS_CONTEXT`: câu hỏi nằm trong file thì người giao phải mở file mới
+ * thấy, in ra bảng collect thì thấy ngay.
+ */
+export function sectionLines(text, title) {
+  const want = fold(title);
+  const lines = String(text).normalize("NFC").split(/\r?\n/);
+  const out = [];
+  let level = 0;
+  for (const [i, line] of lines.entries()) {
+    const head = /^(#{1,6})\s*(.*)$/.exec(line.trim());
+    if (head) {
+      const depth = head[1].length;
+      const isIt = depth >= 2 && depth <= 4 && fold(head[2].replace(/^\d+[.)]\s*/, "")).startsWith(want);
+      if (isIt) level = depth;
+      else if (level && depth <= level) level = 0;
+      else if (level) out.push(line.trimEnd());
+      continue;
+    }
+    if (STATUS_VERDICT.test(line.trim()) || (STATUS_BLOCK.test(line.trim()) && trailingStatus(lines, i))) {
+      level = 0;
+      continue;
+    }
+    if (!level || !line.trim() || /^[-*_=]{3,}$/.test(line.trim())) continue;
+    out.push(line.trimEnd());
+  }
+  return out;
+}
+
+/**
  * "không có" kèm lời giải thích trong ngoặc: `(Không có — làm đúng brief)`, `Không có (chỉ
  * ghi 2 file đúng brief)`. Đo 09/10: 4/6 run để dở bị gắn BRIEF ĐỔI / GHI NGOÀI BRIEF chỉ vì
  * cách ghi này. Chỉ nhận khi cả dòng nằm trong ngoặc, hoặc phần sau "không có" chỉ là một
@@ -288,6 +319,12 @@ function judgeOne(job, workspace, now, manifestVersion) {
   if (NEEDS_HUMAN.has(status)) {
     row.verdict = status === "blocked" ? "BLOCKED" : "NEEDS_HUMAN";
     row.detail = job.failure ?? "xem evidence";
+    if (status === "needs_context") {
+      row.questions = sectionLines(evidence.text, "Câu hỏi");
+      row.detail = row.questions.length
+        ? "worker dừng vì thiếu thông tin — câu hỏi in dưới bảng; trả lời rồi giao lại"
+        : `worker ghi NEEDS_CONTEXT nhưng evidence không có mục \`## Câu hỏi\` — đọc mắt: ${job.evidence}`;
+    }
     return row;
   }
   if (!PASS.has(status)) {
@@ -723,6 +760,12 @@ function report(r) {
   for (const row of r.rows) {
     const verdict = row.flags.length ? `${row.verdict} + ${row.flags.join("+")}` : row.verdict;
     console.log(`| ${row.seq} | ${row.worker} | ${verdict} | ${row.title} | ${row.detail} |`);
+  }
+
+  for (const row of r.rows) {
+    if (!row.questions?.length) continue;
+    console.log(`\n## Câu hỏi — job ${row.seq} (${row.worker}, ${row.title})`);
+    for (const line of row.questions) console.log(line);
   }
 
   if (r.dupes.length) {
