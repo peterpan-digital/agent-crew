@@ -11,7 +11,8 @@
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import {
-  DEFAULT_TIER_MAP, TIERS, TierError, bumpTier, normalizeModelTiers, parseAgyModels, pickModel, resolveTier,
+  CODEX_EFFORT_CEILING, DEFAULT_TIER_MAP, TIERS, TierError, bumpTier, codexEffortOverCeiling, normalizeModelTiers,
+  parseAgyModels, pickModel, resolveTier,
 } from "../scripts/lib/model-tiers.mjs";
 import { loadCrewConfig } from "../scripts/lib/crew-config.mjs";
 import { makeChecker, tmpWorkspace } from "./helpers.mjs";
@@ -126,9 +127,14 @@ const codex = (tier, list = CODEX_1107, extra = {}) => resolveTier({ worker: "co
 const pair = (tier) => { const r = codex(tier); return `${r.model} ${r.effort}`; };
 t.check("codex light → Luna mới nhất, low", pair("light"), "gpt-6-luna low");
 t.check("codex standard → Terra mới nhất (6.1 thắng 5.6), medium", pair("standard"), "gpt-6.1-terra medium");
-t.check("codex deep → Sol mới nhất (6.1 thắng 6), xhigh", pair("deep"), "gpt-6.1-sol xhigh");
+t.check("codex deep → Sol mới nhất (6.1 thắng 6), high (trần)", pair("deep"), "gpt-6.1-sol high");
 t.check("codex code → Sol mới nhất, high", pair("code"), "gpt-6.1-sol high");
-t.check("codex max → Astra, max", pair("max"), "gpt-6-astra max");
+t.check("codex max → Astra, high (trần)", pair("max"), "gpt-6-astra high");
+t.check("không bậc Codex nào vượt trần high",
+  TIERS.filter((tier) => DEFAULT_TIER_MAP[tier].effort).every((tier) => codexEffortOverCeiling(DEFAULT_TIER_MAP[tier].effort) === null), true);
+t.check("trần: high không vượt", `${codexEffortOverCeiling("high")}|${codexEffortOverCeiling("low")}`, "null|null");
+t.check("trần: xhigh/max/ultra vượt",
+  ["xhigh", "max", "ultra"].every((e) => codexEffortOverCeiling(e)?.includes(`vượt trần ${CODEX_EFFORT_CEILING}`)), true);
 t.check("không có dòng của bậc → lỗi liệt kê model còn sống, không rơi sang dòng khác",
   err(() => codex("max", CODEX_1107.filter((m) => !m.slug.includes("astra")))).includes("model Codex còn liệt kê: gpt-6.1-sol"), true);
 t.check("model không nhận effort của bậc → lỗi", err(() => codex("light", [{ slug: "gpt-6-luna", efforts: ["low"] }], { overrides: { light: { effort: "max" } } })).includes("không nhận effort max"), true);
@@ -162,10 +168,10 @@ t.check("Codex: max là đỉnh, đứng yên", bumpTier("max", "codex"), "max")
 // --- modelTiers ghi đè ------------------------------------------------------
 {
   const fail = (msg) => { throw new Error(msg); };
-  const over = normalizeModelTiers({ standard: { agy: ["^gemini-[\\d.]+-flash-high$"] }, deep: { effort: "high" }, code: { codex: ["^gpt-[\\d.]+-astra$"] } }, fail);
+  const over = normalizeModelTiers({ standard: { agy: ["^gemini-[\\d.]+-flash-high$"] }, deep: { effort: "medium" }, code: { codex: ["^gpt-[\\d.]+-astra$"] } }, fail);
   t.check("ghi đè regex của một bậc", anti("standard", LIST_1106, { overrides: over }).model, "gemini-3.8-flash-high");
   t.check("...các trường khác giữ mặc định", anti("standard", [], { transport: "app", overrides: over }).model, "flash");
-  t.check("ghi đè effort Codex", codex("deep", CODEX_1107, { overrides: over }).effort, "high");
+  t.check("ghi đè effort Codex", codex("deep", CODEX_1107, { overrides: over }).effort, "medium");
   t.check("ghi đè dòng model Codex", codex("code", CODEX_1107, { overrides: over }).model, "gpt-6-astra");
   const bad = (value) => { try { normalizeModelTiers(value, fail); return "no throw"; } catch (e) { return e.message; } };
   t.check("tier lạ trong modelTiers bị từ chối", bad({ huge: {} }).startsWith('modelTiers: tier lạ "huge"'), true);
@@ -173,7 +179,8 @@ t.check("Codex: max là đỉnh, đứng yên", bumpTier("max", "codex"), "max")
   t.check("regex không neo bị từ chối", bad({ light: { agy: ["flash"] } }).includes("neo ^...$"), true);
   t.check("regex hỏng bị từ chối", bad({ light: { agy: ["^(flash$"] } }).includes("không phải regex hợp lệ"), true);
   t.check("bậc app lạ bị từ chối", bad({ light: { app: "ultra" } }).includes("flash_lite|flash|pro|inherit"), true);
-  t.check("effort lạ bị từ chối", bad({ code: { effort: "ultra" } }).includes("low|medium|high|xhigh|max"), true);
+  t.check("effort lạ bị từ chối", bad({ code: { effort: "ultra" } }).includes("low|medium|high"), true);
+  t.check("modelTiers không khai được effort vượt trần (xhigh)", bad({ deep: { effort: "xhigh" } }).includes("phải là low|medium|high:"), true);
   t.check("regex codex không neo bị từ chối", bad({ code: { codex: ["sol"] } }).includes("modelTiers.code.codex[0] phải là regex neo"), true);
 }
 

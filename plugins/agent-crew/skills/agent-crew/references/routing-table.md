@@ -150,9 +150,9 @@ giác việc nặng hay nhẹ. Ghi bằng `crew add-job --tier <bậc>`; crew đ
 | --- | --- | --- | --- | --- |
 | Điền theo mẫu, chuẩn hoá bảng, readback/export | `light` | hydrogen-low, không có thì flash-lite → flash-low | `flash_lite` | Luna mới nhất, `low` |
 | Thi hành skill nhiều case, crawl + phân loại theo whitelist | `standard` | hydrogen-medium, không có thì flash-medium | `flash` | Terra mới nhất, `medium` |
-| Suy luận từ dữ liệu sang output chưa có mẫu sẵn; sửa bug khó | `deep` | neon-high, không có thì pro-high → pro → flash-high | `pro` | Sol mới nhất, `xhigh` |
+| Suy luận từ dữ liệu sang output chưa có mẫu sẵn; sửa bug khó | `deep` | neon-high, không có thì pro-high → pro → flash-high | `pro` | Sol mới nhất, `high` (trần) |
 | Code/pipeline nhiều bước, refactor tool; build có spec và lệnh kiểm | `code` | neon-medium | — | Sol mới nhất, `high` |
-| Việc khó nhất: kiến trúc lớn, bài toán `deep`/`code` chưa giải được | `max` | carbon-high, không có thì argon-high → neon-xhigh | — | Astra mới nhất, `max` |
+| Việc khó nhất: kiến trúc lớn, bài toán `deep`/`code` chưa giải được | `max` | carbon-high, không có thì argon-high → neon-xhigh | — | Astra mới nhất, `high` (trần) |
 | Phán đoán sâu muốn giao đi để đỡ token Claude; viết/tổng hợp cần giọng tốt | `claude` | claude-sonnet bản mới nhất, mức `medium` | — | — |
 | Như trên, việc khó nhất (suy luận nhiều bước, review thiết kế) | `claude-max` | claude-opus bản mới nhất, mức `high` | — | — |
 
@@ -183,13 +183,19 @@ cùng khuyên `medium`/`high` làm mặc định, còn `xhigh`/`max` chỉ khi �
 - Orchestrator (`gemini-pro-orchestrator*`) **không** vào bảng: cùng bài build nó tốn ~569k token,
   gấp ~4 lần neon-medium, không nhanh hơn, kết quả như nhau.
 
-**Codex làm được việc khó**, không chỉ việc code thường: `deep` (Sol `xhigh`) và `max`
-(Astra `max`) là chỗ giao suy luận nhiều bước, sửa bug khó, thiết kế lớn khi muốn đỡ token
+**Trần effort Codex là `high`** (owner quyết 02/12): `high` đã đủ cho việc suy luận,
+`xhigh`/`max`/`ultra` tốn token mà không đáng. Crew chặn ở mọi đường: bảng bậc, `modelTiers`,
+`--effort` tay lúc `add-job`, và adapter lúc bắn — job không ghi effort bị ép `high`, vì để trống
+thì Codex lấy `model_reasoning_effort` trong `~/.codex/config.toml` (máy owner đang là `xhigh`).
+Nên `deep` và `code` cùng là Sol `high`; `max` khác ở dòng model (Astra), không ở effort.
+
+**Codex làm được việc khó**, không chỉ việc code thường: `deep` (Sol `high`) và `max`
+(Astra `high`) là chỗ giao suy luận nhiều bước, sửa bug khó, thiết kế lớn khi muốn đỡ token
 Claude. Dòng → bậc theo mô tả catalog Codex và tài liệu OpenAI (research 07/11, Anti, có
 nguồn): Luna "nhanh, rẻ, việc dễ"; Terra "cân bằng, việc thẳng"; Sol "chủ lực cho code và
 việc hằng ngày", mặc định của Codex, benchmark code ngang Astra với giá ~1/5; Astra "đỉnh,
 cho việc khắt khe nhất". Effort `ultra` (tự chia subagent bên trong Codex) **không** vào
-bảng: trùng việc chia job của crew và nhân token theo số subagent — cần thì `--effort ultra` tay.
+bảng: trùng việc chia job của crew và nhân token theo số subagent, và nằm trên trần nên crew từ chối.
 
 Bậc `claude`/`claude-max` chạy model Claude **bằng quota Antigravity**, không tốn token
 Claude của owner (đo 06/11: chạy headless như Gemini, JSON cùng hình dạng). Chỉ Anti

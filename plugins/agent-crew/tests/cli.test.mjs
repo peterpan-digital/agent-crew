@@ -128,7 +128,10 @@ const gitRepo = (prefix) => {
   t.check("...note ghi cờ tay đã thắng", mj.notes.includes("--model tay thắng --tier light"), true);
   // Codex: bậc chọn cả model lẫn effort; cờ tay chỉ đè phần mình khai.
   const cx = add2(["--worker", "codex", "--tier", "max"]);
-  t.check("codex --tier max → Astra, effort max", `${cx.code}|${last2().model}|${last2().effort}`, "0|gpt-7-astra|max");
+  t.check("codex --tier max → Astra, effort high (trần)", `${cx.code}|${last2().model}|${last2().effort}`, "0|gpt-7-astra|high");
+  const overCap = add2(["--worker", "codex", "--tier", "deep", "--effort", "xhigh"]);
+  t.check("codex --effort xhigh vượt trần → exit khác 0, sổ không thêm job",
+    `${overCap.code !== 0}|${overCap.err.includes("vượt trần high")}|${last2().seq === cx.out.split("\t")[0] * 1}`, "true|true|true");
   add2(["--worker", "codex", "--tier", "deep", "--effort", "medium"]);
   t.check("codex --effort tay đè effort, model vẫn theo bậc", `${last2().model}|${last2().effort}|${last2().notes.includes("--effort tay thắng --tier deep")}`, "gpt-7-sol|medium|true");
   add2(["--worker", "codex", "--bump-from", String(last2().seq)]);
