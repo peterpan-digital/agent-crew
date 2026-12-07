@@ -33,6 +33,23 @@ if [ "$1" = "sandbox" ]; then
   exec "$@"
 fi
 EV="$FAKE_EVIDENCE"
+# Như Codex thật: mỗi lượt gọi model ghi một sự kiện token_count vào rollout của thread
+# ở $CODEX_HOME/sessions/YYYY/MM/DD (thread resume thì ghi nối). Stream --json không có
+# sự kiện này. Không khai CODEX_HOME thì không ghi gì: test không đụng ~/.codex.
+write_rollout() {  # $1 thread id, rồi input token của từng lượt gọi
+  [ -n "$CODEX_HOME" ] || return 0
+  local tid="$1"; shift
+  local dir="$CODEX_HOME/sessions/2026/12/07"; mkdir -p "$dir"
+  for n in "$@"; do
+    printf '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":%s}}}}\n' "$n" >> "$dir/rollout-2026-12-07T00-00-00-$tid.jsonl"
+  done
+}
+# FAKE_IGNORED_CONFIG="k1 k2": Codex báo bỏ qua từng khoá như với khoá config lạ.
+ignored_config() {
+  for k in $FAKE_IGNORED_CONFIG; do
+    printf '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\\n  session flags: `%s` is ignored."}}\n' "$k"
+  done
+}
 # FAKE_BAD_MODEL: tài khoản từ chối model này ngay lượt đầu (đo 01/12: 400 sau 9 giây).
 # FAKE_CALL_LOG: mỗi lần chạy thật ghi một dòng argv, để test đếm lượt bắn.
 [ -n "$FAKE_CALL_LOG" ] && printf '%s\n' "$*" >> "$FAKE_CALL_LOG"
@@ -128,6 +145,8 @@ case "$FAKE_MODE" in
     # Emits the thread.started event every real run opens with, so the adapter's
     # capture of the session id can be asserted. FAKE_THREAD_ID overrides it.
     printf '{"type":"thread.started","thread_id":"%s"}\n' "${FAKE_THREAD_ID:-01a04169-2763-79d1-9037-6dc85981fad1}"
+    ignored_config
+    write_rollout "${FAKE_THREAD_ID:-01a04169-2763-79d1-9037-6dc85981fad1}" $FAKE_ROLLOUT_TOKENS
     printf '{"type":"turn.completed"}\n'
     {
       printf 'ARGV=%s\n' "$*"
@@ -179,9 +198,11 @@ case "$FAKE_MODE" in
     EVP="$PWD/$REL"
     N=$(( $(cat "$FAKE_CHAIN_DIR/count" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$FAKE_CHAIN_DIR/count"
     TID="${FAKE_THREAD_ID:-0c4a1e2b-3d5f-4a6b-8c7d-9e0f1a2b3c4d}"
+    [ -f "$FAKE_CHAIN_DIR/$N.tid" ] && TID=$(cat "$FAKE_CHAIN_DIR/$N.tid")   # thread mới của lượt N
     prev=""; for a in "$@"; do [ "$prev" = resume ] && TID="$a"; prev="$a"; done
     [ -n "$FAKE_CHAIN_SPLIT" ] && [ "$N" = "$FAKE_CHAIN_SPLIT" ] && TID="5f1e2d3c-4b5a-4968-8776-655443322110"
     printf '{"type":"thread.started","thread_id":"%s"}\n' "$TID"
+    [ -f "$FAKE_CHAIN_DIR/$N.tokens" ] && write_rollout "$TID" $(cat "$FAKE_CHAIN_DIR/$N.tokens")
     # usage tổng dồn của thread như Codex thật: lượt N báo N*1000 input.
     printf '{"type":"turn.completed","usage":{"input_tokens":%s,"output_tokens":10}}\n' "$((N * 1000))"
     printf '%s\nARGV=%s\n' "$BRIEF" "$*" > "$FAKE_CHAIN_DIR/brief-$N.txt"

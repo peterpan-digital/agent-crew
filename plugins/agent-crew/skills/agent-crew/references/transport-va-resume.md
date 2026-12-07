@@ -116,6 +116,43 @@ Thread do Codex app tạo trước 2.0.4 cũng tiếp được bằng đúng l�
 Các bề mặt resume đều ghi `resumedFrom` vào manifest, và đều so lại id sau khi chạy —
 lệch thì `resumeMismatch` + cổng `crew collect` bắt `--ack-runtime`.
 
+## Hồ sơ gọn cho Codex (mặc định từ 07/12/2026)
+
+Mọi job Codex chạy kèm bảy khoá `-c` bỏ phần lời nhắc worker không dùng
+(`scripts/lib/codex-lean-profile.mjs`, `LEAN_CONFIG`): `agents.enabled=false`,
+`skills.include_instructions=false`, `memories.use_memories=false`, `features.plugins=false`,
+`features.image_generation=false`, `features.goals=false`, `features.tool_suggest=false`.
+Đo 07/12 trên codex-cli 0.164.0: lượt gọi đầu 56.982 → 28.649 token. Worker mất danh sách
+skill (vẫn đọc `SKILL.md` theo đường brief nêu), `spawn_agent`, memory của Codex, plugin,
+tạo ảnh, goals, gợi ý plugin; **giữ** tìm web. `~/.codex/AGENTS.md` và hook đầu phiên của
+AgentKit không có khoá tắt ở bản này nên vẫn còn.
+
+- Các khoá là `-c`, nên trên `exec resume` adapter đặt chúng **sau** chữ `resume` (cùng khối
+  với `-c` mạng); đặt trước thì Codex bỏ qua.
+- Tắt cho một job: `crew run codex ... --codex-profile full`. Tắt cho cả repo:
+  `"codexLean": false` trong `crew.config.json`. Cờ thắng config.
+- Sổ ghi `leanProfile: true|false` lúc bắn; lúc job xong ghi `firstCallInputTokens` (token
+  lượt gọi đầu của **chính job này**) và `contextPeakTokens` (lượt gọi lớn nhất của cả
+  thread). Hai số đọc từ rollout `~/.codex/sessions/.../rollout-*-<thread>.jsonl` (sự kiện
+  `token_count`), vì stream `--json` không có sự kiện đó. Không thấy rollout thì `null`.
+- Codex không từ chối khoá lạ mà in "is ignored". Khoá gọn nào bị báo bỏ qua thì sổ ghi
+  `leanIgnored` và stderr nhắc sửa `LEAN_CONFIG` (khoá đã đổi tên ở bản Codex mới).
+
+## Thread mới khi ngữ cảnh lớn
+
+Resume gửi lại cả ngữ cảnh cũ ở mỗi lượt gọi. Đo 07/12: nối nhiều job trên một thread đẩy
+ngữ cảnh tới 363 nghìn token, một thread 7 job ăn 26% token vào của cả mẫu.
+
+- **Trong `--chain`:** lát vừa xong có `contextPeakTokens` vượt ngưỡng thì lát kế **không**
+  resume. Crew mở thread mới, brief lát đó chép nguyên brief gốc + mục `## Handoff` của lát
+  trước (bỏ khối `Status:`/`Summary:` cuối; ghi rõ handoff là dữ liệu), và ghi
+  `freshThreadFrom: <thread cũ>` vào lát mới cùng một note trên job gốc. Brief quá trần byte
+  thì trỏ tới hai file thay vì chép. Lát sau đó resume thread mới như thường.
+- **`crew run codex --resume <id>` gõ tay** trên thread đã vượt ngưỡng: không chặn, in cảnh
+  báo kèm cách mở thread mới (brief gốc + nguyên mục Handoff, job mới, không `--resume`).
+- Ngưỡng: `freshThreadTokens` trong `crew.config.json`, mặc định **150.000**, sàn 50.000.
+- Chỉ job Codex có `contextPeakTokens`, nên luật này chưa áp cho Anti.
+
 ## Chuỗi lát `--chain` (thêm 2.0.7)
 
 `crew run <w> --manifest M --job N --prompt-file P --chain` là resume tự động có rào: lát
@@ -123,7 +160,7 @@ lệch thì `resumeMismatch` + cổng `crew collect` bắt `--ack-runtime`.
 (Anti: resume không nhận `--model`, model ăn theo thread; Codex: crew truyền lại model/effort của
 job vì `codex exec resume` không giữ model). Mỗi lát là một job thật trong sổ
 (`chainOf: N`, `slice: k`, evidence riêng `worker-<w>-<seq>.md`, brief `brief-<w>-<seq>.md`
-do crew viết theo mẫu cố định — không chép chữ worker). Trạng thái chuỗi ghi trên job gốc:
+do crew viết theo mẫu cố định — không chép chữ worker, trừ lát mở thread mới ở mục *Thread mới khi ngữ cảnh lớn*). Trạng thái chuỗi ghi trên job gốc:
 `chainStartedAt`, `chainSlices`, `chainElapsedMs`, `chainCheckpointAt`/`chainCheckpointSlice`,
 `chainStoppedFor`.
 
@@ -144,7 +181,7 @@ do crew viết theo mẫu cố định — không chép chữ worker). Trạng t
   dòng `{"type":"crew.chain","slice","seq","status","conversationId","elapsedSec","usage"}`
   mỗi lát, thêm `"stop"` khi chuỗi dừng hoặc tới checkpoint. `usage` của Codex là **tổng dồn
   của thread** (đo 06/11): lát sau trừ lát trước ra phần của lát — tăng nhanh dần là thread
-  đang phình, cân nhắc dừng chuỗi và mở thread mới bằng brief tóm tắt. Chuỗi bắn nền thì exit code đã
+  đang phình; từ 07/12 crew tự mở thread mới khi ngữ cảnh đỉnh vượt `freshThreadTokens`. Chuỗi bắn nền thì exit code đã
   là ping; Monitor chỉ để thấy tiến độ giữa chừng:
 
   ```bash

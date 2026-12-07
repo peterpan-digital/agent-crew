@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRun, addJob, readManifest } from "../scripts/crew-manifest.mjs";
 import { resolveLogDir } from "../scripts/codex-run.mjs";
+import { LEAN_ARGS } from "../scripts/lib/codex-lean-profile.mjs";
 import { FIXTURE_BIN, MODULE_ROOT, makeChecker, tmpWorkspace, writeFile } from "./helpers.mjs";
 
 const t = makeChecker("codex-resume");
@@ -133,10 +134,13 @@ const plain = argvOf(plainEv);
   // reordering cannot hide behind a same-length diff.
   // A job with no --effort is pinned to the crew ceiling (high), so the effort
   // `-c` sits just before the stdin marker instead of codex reading config.toml.
+  // The lean profile's `-c` pairs ride in the policy block, right after the network
+  // `-c`, so on a fresh run they sit in the parent position like it does.
   const tokens = plain.split(" ");
+  const n = LEAN_ARGS.length;
   t.check("a plain job's argv is unchanged in shape",
-    [tokens[0], tokens[1], tokens[2], tokens[4], tokens[6], tokens[8], tokens[10], tokens[11], tokens[12], tokens[13], tokens[14]],
-    ["exec", "--json", "-C", "--sandbox", "-c", "-o", "--color", "never", "-c", "model_reasoning_effort=high", "-"]);
+    [tokens[0], tokens[1], tokens[2], tokens[4], tokens[6], ...tokens.slice(8, 8 + n), tokens[8 + n], tokens[10 + n], tokens[11 + n], tokens[12 + n], tokens[13 + n], tokens[14 + n], tokens.length],
+    ["exec", "--json", "-C", "--sandbox", "-c", ...LEAN_ARGS, "-o", "--color", "never", "-c", "model_reasoning_effort=high", "-", 15 + n]);
 }
 
 // --- the session id ---------------------------------------------------------

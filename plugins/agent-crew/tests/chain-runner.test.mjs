@@ -207,6 +207,46 @@ const fakeCalls = (s) => Number(readFileSync(join(s.fake, "count"), "utf8").trim
   t.check("chainOf trỏ vào lát (không phải gốc) bị từ chối", bad.includes("chainOf 7"), true);
 }
 
+// --- thread mới khi ngữ cảnh lớn ------------------------------------------------------------------
+// Lát vừa xong có ngữ cảnh đỉnh (rollout) vượt ngưỡng: lát kế không resume, mở thread mới
+// và chỉ nhận brief gốc + mục Handoff; worker giả làm tiếp được từ đó.
+{
+  const FRESH = "7b3e9d10-1c2f-4e5a-9b8c-0d1e2f3a4b5c";
+  const fresh = (name, tokens, config) => {
+    const s = setup(name, [{ body: handoff("- bước 2", "- làm nốt bước 2") }, { body: DONE }]);
+    writeFileSync(join(s.fake, "1.tokens"), tokens);
+    writeFileSync(join(s.fake, "2.tid"), FRESH);
+    if (config) {
+      const cfg = join(s.ws, "crew.config.json");
+      writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, "utf8")), ...config }));
+    }
+    return { ...s, home: mkdtempSync(join(tmpdir(), `chain-codex-home-${name}-`)) };
+  };
+
+  const s = fresh("fresh", "40000 160000");
+  const r = chain(s, [], { CODEX_HOME: s.home });
+  t.check("lát 1 đỉnh 160k > 150k → lát 2 thread mới chạy xong, exit 0", r.exit, 0);
+  const [j1, j2] = jobs(s);
+  t.check("...sổ lát 1 ghi ngữ cảnh đỉnh", j1.contextPeakTokens, 160000);
+  t.check("...lát 2 ghi freshThreadFrom = thread cũ", j2.freshThreadFrom, THREAD);
+  t.check("...lát 2 không resume", j2.resumedFrom, null);
+  t.check("...và chạy ở thread mới", j2.conversationId, FRESH);
+  const got = readFileSync(join(s.fake, "brief-2.txt"), "utf8");
+  t.check("...lệnh Codex của lát 2 không có resume", / resume /.test(got.split("\nARGV=")[1] ?? ""), false);
+  t.check("...worker nhận brief gốc + Handoff của lát 1", ["việc dài cần nhiều lát", "### Bước kế tiếp", "- làm nốt bước 2", "- bước 2"].every((x) => got.includes(x)), true);
+  const brief2 = readFileSync(join(s.ws, ...RUN_REL.split("/"), "brief-codex-2.md"), "utf8");
+  t.check("...brief lát 2 không chép thân evidence ngoài Handoff, không chép dòng Status", brief2.includes("phần việc") || brief2.includes("Status: CONTINUE"), false);
+  t.check("...note job gốc nói vì sao mở thread mới", (root(s).notes ?? []).some((n) => n.includes("thread mới") && n.includes("160000")), true);
+
+  const under = fresh("under", "40000 120000");
+  chain(under, [], { CODEX_HOME: under.home });
+  t.check("đỉnh 120k dưới ngưỡng mặc định → lát 2 resume như cũ", `${jobs(under)[1].resumedFrom}/${jobs(under)[1].freshThreadFrom}`, `${THREAD}/undefined`);
+
+  const cfg = fresh("cfg", "40000 120000", { freshThreadTokens: 100000 });
+  chain(cfg, [], { CODEX_HOME: cfg.home });
+  t.check("freshThreadTokens 100000 trong config → 120k đã vượt, lát 2 thread mới", jobs(cfg)[1].freshThreadFrom, THREAD);
+}
+
 // --- SIGTERM chuyển xuống lát đang chạy -------------------------------------------------------
 {
   const s = setup("sigterm", [{ body: handoff("- a"), sleep: 30 }]);

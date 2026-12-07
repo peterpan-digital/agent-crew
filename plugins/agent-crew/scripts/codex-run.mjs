@@ -71,6 +71,7 @@ import {
   sandboxToolEnv,
 } from "./lib/write-sandbox.mjs";
 import { assertAccount, listWorkspaceProfiles, resolveWorkspaceProfile, tokenEmail } from "./lib/workspace-cli-profile.mjs";
+import { collectIgnoredLeanKeys, finishLeanRecord, readRolloutTokens, resolveLeanProfile } from "./lib/codex-lean-profile.mjs";
 // Dời sang crew-guards để anti-run dùng chung; giữ export ở đây cho test và nơi gọi cũ.
 export { resolveLogDir };
 
@@ -106,7 +107,7 @@ const EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "m
 const KNOWN_FLAGS = new Set([
   "prompt", "promptFile", "evidence", "workspace", "timeout", "idle",
   "model", "effort", "manifest", "job", "mode", "workspaceCli", "sandboxMode",
-  "resume", "workspaceProfile",
+  "resume", "workspaceProfile", "codexProfile",
 ]);
 
 /** `--workspace-cli` is opt-in: most jobs have no business holding a live token. */
@@ -386,7 +387,7 @@ function collectThreadId(line, prev) {
   return typeof d.thread_id === "string" && d.thread_id ? d.thread_id : prev;
 }
 
-function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null, outerSeatbelt = false, shellEnv = {} }) {
+function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "workspace-write", resumeId = null, profileArgs = null, outerSeatbelt = false, shellEnv = {}, leanArgs = [] }) {
   // workspace-write denies network by default, and the explicit --sandbox flag
   // outranks sandbox_mode in config.toml. Every network-bound job (GSC, GA4,
   // any crawl) returned BLOCKED with unresolvable DNS until this was set.
@@ -399,7 +400,8 @@ function buildArgs({ workspace, model, effort, lastMessagePath, sandboxMode = "w
   // shell của worker. Env của tiến trình không đủ: `shell_environment_policy.inherit =
   // "core"` trong config.toml lọc mất chúng (đo 01/12/2026), nên đặt qua `-c`.
   const ENV = Object.entries(shellEnv).flatMap(([k, v]) => ["-c", `shell_environment_policy.set.${k}=${JSON.stringify(String(v))}`]);
-  const POLICY = [...(outerSeatbelt ? [] : profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"]), ...ENV];
+  // Hồ sơ gọn (lib/codex-lean-profile.mjs) cũng là `-c`, nên đi cùng POLICY: sau `resume`.
+  const POLICY = [...(outerSeatbelt ? [] : profileArgs ?? ["-c", "sandbox_workspace_write.network_access=true"]), ...ENV, ...leanArgs];
   const args = [
     "exec",
     "--json",                        // JSONL events: the heartbeat this adapter watches
@@ -598,6 +600,9 @@ export async function codexRun(options) {
   const outerProfile = writeSandbox?.kind === "seatbelt" ? codexSeatbeltProfile({ workspace, ...writeSandbox }) : null;
   const outerSeatbelt = Boolean(outerProfile);
   const idleMs = options.idle ? parseDuration(options.idle) : DEFAULT_IDLE_MS;
+  const lean = resolveLeanProfile({ flag: options.codexProfile, workspace });
+  if (options.manifest && options.job) try { updateJobSync(options.manifest, Number(options.job), { leanProfile: lean.lean }); } catch { /* bookkeeping */ }
+  const callsBefore = resumeId ? readRolloutTokens(resumeId)?.calls ?? 0 : 0; // lượt của job trước trên thread
 
   // Minted before anything is spawned. A job that cannot get a token must fail
   // here with the reason, rather than spawn and let the worker walk into a 401
@@ -639,7 +644,7 @@ export async function codexRun(options) {
   assertSidecarsAbsent([streamPath, lastMessagePath]);
 
   const version = codexVersion();
-  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs, outerSeatbelt, shellEnv: toolEnv });
+  const args = buildArgs({ workspace, model: options.model, effort, lastMessagePath, sandboxMode, resumeId, profileArgs, outerSeatbelt, shellEnv: toolEnv, leanArgs: lean.args });
   const stream = makeStreamWriter(streamPath);
   if (writeSandbox && !writeSandbox.kind && sandboxMode === "workspace-write") {
     const line = `chạy không có sandbox ghi (${writeSandbox.reason}) — collect sẽ đoán phạm vi theo giờ như trước`;
@@ -683,6 +688,7 @@ export async function codexRun(options) {
     let residual = "";              // a chunk can split a line; count whole lines only
     const touched = new Set();      // paths codex says it wrote, from file_change events
     const mcpCalls = new Set();     // công cụ MCP đã gọi: đường ghi ngoài sandbox
+    const leanIgnored = new Set();  // khoá hồ sơ gọn Codex báo bỏ qua
     let usage = null;               // last turn.completed usage (thread total, see codexTurnUsage)
     let threadId = null;            // the session id, for a later `exec resume`
     let nextHeartbeat = 25;
@@ -754,7 +760,7 @@ export async function codexRun(options) {
       if (timedOut && threadId && !evidenceHasStatus(evidenceAbs)) {
         handoffRescue = await runHandoffRescue({
           args: buildArgs({
-            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt, shellEnv: toolEnv,
+            workspace, model: options.model, effort, sandboxMode, resumeId: threadId, profileArgs, outerSeatbelt, shellEnv: toolEnv, leanArgs: lean.args,
             lastMessagePath: join(logDir, `${base}.codex-handoff-last-message.txt`),
           }),
           prompt: handoffRescuePrompt(relative(workspace, evidenceAbs).split(sep).join("/")),
@@ -770,6 +776,10 @@ export async function codexRun(options) {
         });
       }
 
+      const leanRecord = finishLeanRecord({
+        manifest: options.manifest, job: options.job, threadId, callsBefore, ignored: leanIgnored, updateJob: updateJobSync,
+        warn: (line) => { process.stderr.write(`codex-run: ${line}\n`); stream.note(line); },
+      });
       const endedAt = new Date().toISOString();
       const code = exited?.code ?? null;
       const signal = exited?.signal ?? null;
@@ -839,6 +849,8 @@ export async function codexRun(options) {
         // question anyone asks about an incident.
         sandboxMode,
         sandboxDenied,
+        leanProfile: lean.lean,
+        ...leanRecord,
         codexVersion: version,
         startedAt: startedAt.toISOString(),
         endedAt,
@@ -939,6 +951,7 @@ export async function codexRun(options) {
         }
         usage = codexTurnUsage(line, usage);
         streamError = collectCodexError(line, streamError);
+        collectIgnoredLeanKeys(line, leanIgnored);
         const next = collectThreadId(line, threadId);
         // Reported the moment it is known, not at the end: the job most worth
         // resuming is the one that died mid-flight, and its result object never
@@ -1034,6 +1047,7 @@ export function parseArgv(argv) {
   const alias = {
     "prompt-file": "promptFile", "idle-timeout": "idle",
     "workspace-cli": "workspaceCli", "sandbox-mode": "sandboxMode", "workspace-profile": "workspaceProfile",
+    "codex-profile": "codexProfile",
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
