@@ -33,6 +33,7 @@ import { sliceChangedFiles } from "./chain-slice-progress.mjs";
 import { QUOTA_EXIT } from "./worker-quota-verdict.mjs";
 import { queueAcceptFix } from "./accept-at-job-end.mjs";
 import { freshThreadBrief, freshThreadThreshold, overThreshold } from "./fresh-thread.mjs";
+import { CONCURRENCY_EXIT } from "./concurrent-jobs-gate.mjs";
 
 const CREW_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "crew.mjs");
 const SHORT = { antigravity: "anti", codex: "codex" };
@@ -211,6 +212,7 @@ export async function runChain(workerArg, argv, { cwd }) {
         if (signalled) return stop(1, signalled.toLowerCase());
         // Cổng quota của `crew run` từ chối trước adapter: lát chưa bắn, vẫn pending.
         if (code === QUOTA_EXIT && ran.status === "pending") return stop(QUOTA_EXIT, `worker cạn quota — lát ${k} chưa bắn`);
+        if (code === CONCURRENCY_EXIT && ran.status === "pending") return stop(code, `đủ số job cùng lúc của worker — lát ${k} chưa bắn`);
         if (ran.status === "pending" || ran.status === "running") return stop(code || 1, `lát ${k} không ghi kết quả vào sổ (exit ${code})`);
         // Trước trạng thái: Codex chấm lát chạy nhầm thread là failed, nhưng lý do
         // người đọc cần là thread bị tách, không phải "worker hỏng".

@@ -33,11 +33,10 @@ export const RESERVE_WEEK_PER_JOB = 0.015;
  */
 export const BIG_JOB_WEEK_POINTS = 0.03;
 /**
- * Dấu chỉ được gỡ khi cửa sổ đã hồi thật: qua giờ hồi, hoặc phần còn lại lên lại
- * trên mức này (owner dùng lượt reset). = dự trữ một job + mức một job ăn (trung
- * vị 19 điểm cửa sổ 5 giờ, 3 điểm cửa sổ tuần).
+ * Biên làm tròn khi so phần còn lại lúc đặt dấu với lần đọc mới: Codex báo
+ * `used_percent` theo số nguyên, hai lần đọc cùng cửa sổ có thể lệch một điểm.
  */
-export const RECOVERED_FRACTION = Object.freeze({ "5h": 0.30, "tuần": 0.06 });
+export const RECOVERED_MARGIN = 0.01;
 /** Dấu không rõ giờ hồi tự hết sau chừng này, để một lần đọc hỏng không khoá worker vô hạn. */
 export const MARK_TTL_MS = 30 * 60_000;
 /** Antigravity: nhóm model của job đang chạy xuống dưới mức này thì cảnh báo và đặt dấu (không cắt job). */
@@ -172,9 +171,17 @@ export function clearMark(workspace, worker, group, now = new Date()) {
 }
 
 /**
- * Cửa sổ mà dấu ghi đã hồi chưa, theo lần đọc quota mới của nhóm đó. Dấu không
- * ghi cửa sổ nào (chết mà không có số đọc) → hồi khi nhóm không còn cửa sổ nào
- * dưới phần dự trữ của một job.
+ * Cửa sổ mà dấu ghi đã hồi chưa, theo lần đọc quota mới của nhóm đó.
+ *
+ * Trong một cửa sổ, hạn mức chỉ đi xuống; nó chỉ lên lại khi cửa sổ hồi (hoặc
+ * owner dùng lượt reset). Nên "đã hồi" = qua giờ hồi, giờ hồi đã sang cửa sổ mới,
+ * hoặc phần còn lại cao hơn lúc đặt dấu. Sau khi gỡ, luật sàn lúc bắn vẫn xét
+ * như thường. Không so với mức sàn ở đây: dấu dừng-vì-dự-trữ đặt lúc 2 job cùng
+ * chạy (dự trữ 12%) sẽ bị gỡ ngay khi còn 1 job (sàn 10%) mà cửa sổ chưa hồi,
+ * trái với "dấu đặt tới giờ hồi" của thiết kế.
+ *
+ * Dấu không ghi cửa sổ nào (chết mà không có số đọc dưới dự trữ) → hồi khi nhóm
+ * không còn cửa sổ nào dưới phần dự trữ của một job.
  */
 export function markRecovered(mark, group, now = new Date()) {
   if (!group) return false;
@@ -182,10 +189,12 @@ export function markRecovered(mark, group, now = new Date()) {
   if (!mark.window) return !belowReserve(group, { jobs: 1, now });
   const b = (group.buckets ?? []).find((x) => x.window === mark.window);
   if (!b) return false;
+  if (b.resetsAt && b.resetsAt <= now) return true;
   const markedReset = mark.resetsAt ? Date.parse(mark.resetsAt) : null;
   // Giờ hồi mới muộn hơn giờ hồi lúc đặt dấu quá 1 phút: cửa sổ cũ đã đóng, đây là cửa sổ mới.
   if (markedReset && b.resetsAt && b.resetsAt.getTime() > markedReset + 60_000) return true;
-  return effective(b, now) >= (RECOVERED_FRACTION[mark.window] ?? 1);
+  if (!Number.isFinite(mark.remaining)) return !belowReserve(group, { jobs: 1, now });
+  return b.remaining > mark.remaining + RECOVERED_MARGIN;
 }
 
 // --- nhịp trong ngày ---------------------------------------------------------

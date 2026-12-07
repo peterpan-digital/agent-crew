@@ -139,7 +139,11 @@ async function main(argv) {
     const expanded = expandRunArgs(args, { cwd: process.cwd() });
     const gate = await quotaGate(worker, expanded, { cwd: process.cwd() });
     if (gate.refuse !== null) return gate.refuse;
-    return runScript(file, gate.argv);
+    // `--quota-check off` cũng tắt bộ canh hạn mức giữa job của adapter.
+    if (gate.off) process.env.CREW_QUOTA_CHECK = "off";
+    const code = await runScript(file, gate.argv);
+    gate.release?.();
+    return code;
   }
   if (RETIRED_COMMANDS.has(cmd)) {
     const { ANTI_HEADLESS_ONLY } = await import("../scripts/crew-manifest.mjs");

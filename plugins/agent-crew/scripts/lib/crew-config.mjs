@@ -15,6 +15,8 @@
  *                    (tuyệt đối hoặc ~/...). Máy có nhiều hồ sơ thì phải khai
  *   workspaceCliAccount    email mong đợi của token; lệch thì job bị từ chối
  *                    trước khi spawn — xem workspace-cli-profile.mjs
+ *   maxConcurrent    { codex, antigravity }: số job cùng lúc trên cả workspace
+ *                    (mặc định 2 / 3, 0 = không giới hạn) — concurrent-jobs-gate.mjs
  *
  * Luật viết bằng lời (task tạo ở đâu, đóng task thế nào, connector nào cấm) nằm
  * ở CLAUDE.md/AGENTS.md của dự án — agent đọc được văn xuôi, hook thì không.
@@ -27,6 +29,7 @@ import { CONFIG_NAME, LayoutError, assertRelPath, loadLayout, readConfigRaw } fr
 import { normalizeModelTiers } from "./model-tiers.mjs";
 import { withDefaultTriggers } from "./default-routing-triggers.mjs";
 import { expandProfileDir } from "./workspace-cli-profile.mjs";
+import { normalizeMaxConcurrent } from "./concurrent-jobs-gate.mjs";
 
 export const DELEGATE_MODES = Object.freeze(["default", "aggressive"]);
 
@@ -145,7 +148,8 @@ export function loadCrewConfig(workspace) {
   // Công tắc chạy lệnh nghiệm thu ngay khi job xong (mặc định bật); false = chỉ collect chạy.
   const acceptAtJobEnd = raw.acceptAtJobEnd ?? true;
   if (typeof acceptAtJobEnd !== "boolean") fail(`acceptAtJobEnd phải là true | false, nhận ${JSON.stringify(raw.acceptAtJobEnd)}`);
-  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox, codexSandbox, acceptAtJobEnd });
+  const maxConcurrent = normalizeMaxConcurrent(raw.maxConcurrent, fail);
+  return Object.freeze({ layout, routingTriggers: Object.freeze(routingTriggers), routingLog, costGate: Object.freeze(costGate), redactConfig, modelTiers, delegate, workspaceCliConfigDir, workspaceCliAccount, writeSandbox, codexSandbox, acceptAtJobEnd, maxConcurrent });
 }
 
 /** Prompt có nhắc API tốn tiền nào không (so tên, không phân biệt hoa thường). */
